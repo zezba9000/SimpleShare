@@ -6,5 +6,8 @@
 
     <Application.Styles>
         <FluentTheme />
+        <Style Selector=":is(Window)">
+            <Setter Property="Icon" Value="avares://SimpleShare/Assets/SimpleShare.png"/>
+        </Style>
     </Application.Styles>
 </Application>
