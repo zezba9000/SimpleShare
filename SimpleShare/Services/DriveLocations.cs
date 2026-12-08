@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace SimpleShare.Services;
 
-// The colon makes this namespace disjoint from ordinary shared-folder paths.
+// Drive IDs on the wire are independent of the requesting OS.
 public sealed class DriveLocations
 {
     public const string Root = ":drives";
@@ -21,8 +21,6 @@ public sealed class DriveLocations
         return new(roots);
     }
 
-    public static bool Contains(string path) => path == Root || path.StartsWith(Root + "/", StringComparison.Ordinal);
-
     public FileEntry[] List() => roots.Keys.Order().Select(name => new FileEntry(name, true, 0, true)).ToArray();
 
     public (SharedFolder Folder, string RelativePath) Resolve(string path)
@@ -34,4 +32,37 @@ public sealed class DriveLocations
     }
 
     public static string Label(string drive) => drive == "Filesystem" ? "/" : drive + @":\";
+
+    public static string FromAddress(string address, bool windows)
+    {
+        string drive;
+        string tail;
+        if (windows)
+        {
+            var text = address.Replace('\\', '/');
+            if (text.Length < 2 || !char.IsAsciiLetter(text[0]) || text[1] != ':' || (text.Length > 2 && text[2] != '/'))
+                throw new IOException(@"Enter a drive path on the remote device, such as C:\Users.");
+            drive = char.ToUpperInvariant(text[0]).ToString();
+            tail = text[2..];
+        }
+        else
+        {
+            if (!address.StartsWith('/')) throw new IOException("Enter an absolute path on the remote device, such as /home.");
+            drive = "Filesystem";
+            tail = address;
+        }
+        var parts = new List<string> { Root, drive };
+        foreach (var part in tail.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".") continue;
+            if (part == "..")
+            {
+                if (parts.Count > 2) parts.RemoveAt(parts.Count - 1);
+                continue;
+            }
+            SharedFolder.ValidateName(part);
+            parts.Add(part);
+        }
+        return string.Join('/', parts);
+    }
 }

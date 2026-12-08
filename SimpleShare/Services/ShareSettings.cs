@@ -9,7 +9,6 @@ public sealed record ShareSettings
 {
     public bool AutoAccept { get; init; }
     public bool InternetMode { get; init; }
-    public string Folder { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "SimpleShare");
     private static string Location => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleShare", "settings.json");
 
     public static async Task<ShareSettings> LoadAsync()
@@ -17,12 +16,9 @@ public sealed record ShareSettings
         if (File.Exists(Location))
         {
             var saved = JsonSerializer.Deserialize<ShareSettings>(await File.ReadAllTextAsync(Location));
-            if (saved is null || !Path.IsPathFullyQualified(saved.Folder)) throw new InvalidDataException("Invalid shared folder setting.");
-            return saved;
+            return saved ?? throw new InvalidDataException("Invalid SimpleShare settings.");
         }
-        var settings = new ShareSettings();
-        Directory.CreateDirectory(settings.Folder);
-        return settings;
+        return new ShareSettings();
     }
 
     public async Task SaveAsync()

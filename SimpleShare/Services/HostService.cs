@@ -15,19 +15,16 @@ public sealed class HostService : IAsyncDisposable
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     private readonly TcpListener listener;
     private readonly CancellationTokenSource stopping = new();
-    private readonly Func<string, string, CancellationToken, Task<SharedFolder?>> approve;
+    private readonly Func<string, string, CancellationToken, Task<bool>> approve;
     private readonly Func<PeerSession, Task> showSession;
-    private readonly Func<string, CancellationToken, Task<bool>>? approveDrives;
     private readonly Task accepting;
     private int occupied;
 
-    public HostService(Func<string, string, CancellationToken, Task<SharedFolder?>> approve,
-        Func<PeerSession, Task> showSession, int port = DefaultPort,
-        Func<string, CancellationToken, Task<bool>>? approveDrives = null)
+    public HostService(Func<string, string, CancellationToken, Task<bool>> approve,
+        Func<PeerSession, Task> showSession, int port = DefaultPort)
     {
         this.approve = approve;
         this.showSession = showSession;
-        this.approveDrives = approveDrives;
         listener = CreateListener(port);
         try { listener.Start(); }
         catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse && port != 0)
@@ -79,27 +76,31 @@ public sealed class HostService : IAsyncDisposable
                 var hello = await Wire.ReadAsync(stream, timeout.Token, 4096);
                 if (hello.Type != Wire.Hello || !Wire.ValidName(hello.Text) || hello.Instance == Guid.Empty)
                     throw new InvalidDataException("Unrecognized connection request.");
+                if (!hello.DeviceBrowsing)
+                {
+                    await Wire.WriteAsync(stream, new("Declined", Text: "Update SimpleShare on both devices to use device browsing."), timeout.Token);
+                    return;
+                }
                 reserved = hello.Instance != Instance && Interlocked.CompareExchange(ref occupied, 1, 0) == 0;
                 timeout.CancelAfter(TimeSpan.FromSeconds(45));
                 var address = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
                 if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-                var folder = reserved ? await AwaitApprovalAsync(client, hello.Text, address.ToString(), timeout.Token) : null;
-                if (folder is null)
+                if (!reserved || !await AwaitApprovalAsync(client, hello.Text, address.ToString(), timeout.Token))
                 {
                     var reason = hello.Instance == Instance ? "This is your device." :
                         reserved ? "Connection declined." : "The device is busy.";
                     await Wire.WriteAsync(stream, new("Declined", Text: reason), timeout.Token);
                     return;
                 }
-                await Wire.WriteAsync(stream, new("Accepted", Text: Environment.MachineName), timeout.Token);
-                await RunSessionAsync(client, hello.Text, folder);
+                await Wire.WriteAsync(stream, new("Accepted", Text: Environment.MachineName, DeviceBrowsing: true), timeout.Token);
+                await RunSessionAsync(client, hello.Text);
             }
             catch (Exception ex) { Console.WriteLine($"Incoming connection ended: {ex.Message}"); }
             finally { if (reserved) Interlocked.Exchange(ref occupied, 0); }
         }
     }
 
-    private async Task<SharedFolder?> AwaitApprovalAsync(TcpClient client, string name, string address, CancellationToken token)
+    private async Task<bool> AwaitApprovalAsync(TcpClient client, string name, string address, CancellationToken token)
     {
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
         var approval = approve(name, address, waiting.Token);
@@ -119,7 +120,7 @@ public sealed class HostService : IAsyncDisposable
         }
     }
 
-    public async Task ConnectAsync(IPEndPoint endpoint, SharedFolder folder, CancellationToken token)
+    public async Task ConnectAsync(IPEndPoint endpoint, CancellationToken token)
     {
         if (Interlocked.CompareExchange(ref occupied, 1, 0) != 0) throw new IOException("Another connection is active.");
         try
@@ -129,20 +130,21 @@ public sealed class HostService : IAsyncDisposable
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             await client.ConnectAsync(endpoint.Address, endpoint.Port, timeout.Token).ConfigureAwait(false);
             var stream = client.GetStream();
-            await Wire.WriteAsync(stream, new(Wire.Hello, Text: Environment.MachineName, Instance: Instance), timeout.Token).ConfigureAwait(false);
+            await Wire.WriteAsync(stream, new(Wire.Hello, Text: Environment.MachineName, Instance: Instance, DeviceBrowsing: true), timeout.Token).ConfigureAwait(false);
             timeout.CancelAfter(TimeSpan.FromSeconds(50));
             var response = await Wire.ReadAsync(stream, timeout.Token, 4096).ConfigureAwait(false);
             if (response.Type == "Declined") throw new IOException(response.Text);
             if (response.Type != "Accepted" || !Wire.ValidName(response.Text)) throw new IOException("Invalid connection response.");
-            await RunSessionAsync(client, response.Text, folder).ConfigureAwait(false);
+            if (!response.DeviceBrowsing) throw new IOException($"Update SimpleShare on {response.Text} to use device browsing.");
+            await RunSessionAsync(client, response.Text).ConfigureAwait(false);
         }
         finally { Interlocked.Exchange(ref occupied, 0); }
     }
 
-    private async Task RunSessionAsync(TcpClient client, string name, SharedFolder folder)
+    private async Task RunSessionAsync(TcpClient client, string name)
     {
         using var registration = stopping.Token.Register(client.Dispose);
-        await using var session = new PeerSession(client, name, folder, approveDrives);
+        await using var session = new PeerSession(client, name);
         await showSession(session).ConfigureAwait(false);
     }
 

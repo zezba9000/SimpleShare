@@ -12,10 +12,12 @@ public partial class FilePane : UserControl
 {
     public event Action<string>? Navigate;
     public event Action? BrowseRequested;
-    public string CurrentPath { get; private set; } = "";
+    public event Action<string>? NavigationError;
+    public string CurrentPath { get; private set; } = DriveLocations.Root;
     public FileEntry[] Selected => Files.SelectedItems?.OfType<FileEntry>().ToArray() ?? [];
 
     private bool isLocal;
+    private bool remoteWindows;
 
     public FilePane()
     {
@@ -31,19 +33,26 @@ public partial class FilePane : UserControl
         Empty.Text = local ? "This folder is empty. Browse to a folder containing files." : "This folder is empty.";
     }
 
+    public void SetDeviceName(string name)
+    {
+        Heading.Text = $"{(isLocal ? "Local" : "Remote")} · {name}";
+        Location.PlaceholderText = isLocal ? "This device" : name;
+    }
+
     public void Display(string path, FileEntry[] entries)
     {
         var selection = path == CurrentPath ? Selected.ToHashSet() : [];
+        var pathChanged = path != CurrentPath;
         CurrentPath = path;
-        Location.Text = DisplayPath(path);
-        ToolTip.SetTip(Location, Location.Text);
+        if (!isLocal && path == DriveLocations.Root && entries.Length != 0)
+            remoteWindows = entries.All(e => e.Name != "Filesystem");
+        if (pathChanged || !Location.IsFocused) RestoreAddress();
+        ToolTip.SetTip(Location, path == DriveLocations.Root ? "Paste a folder path and press Enter" : DisplayPath(path));
         Up.IsEnabled = ParentPath() != null;
         Files.ItemsSource = entries;
         foreach (var entry in entries)
             if (selection.Contains(entry)) Files.SelectedItems?.Add(entry);
         Empty.IsVisible = entries.Length == 0;
-        if (!isLocal) Empty.Text = path == "" ? "This shared folder is empty. Use ↑ Up to browse the peer’s drives." : "This folder is empty.";
-        ToolTip.SetTip(Up, !isLocal && path == "" ? "Request access to this device’s drives" : "Open the parent folder");
         UpdateCount();
     }
 
@@ -56,22 +65,50 @@ public partial class FilePane : UserControl
 
     private string DisplayPath(string path)
     {
-        if (path == DriveLocations.Root) return isLocal ? "This device" : "Remote drives";
-        if (DriveLocations.Contains(path))
+        if (path == DriveLocations.Root) return "";
+        if (!isLocal)
         {
             var parts = path[(DriveLocations.Root.Length + 1)..].Split('/', 2);
             var root = DriveLocations.Label(parts[0]);
             return root + (parts.Length == 1 ? "" : parts[1].Replace('/', root[^1]));
         }
-        if (isLocal) return path;
-        return path.Length == 0 ? "Shared folder" : "Shared folder › " + path.Replace("/", " › ");
+        return path;
     }
 
     private string? ParentPath()
     {
         if (CurrentPath == DriveLocations.Root) return null;
         if (isLocal) return Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(CurrentPath)) ?? DriveLocations.Root;
-        return CurrentPath.Length == 0 ? DriveLocations.Root : SharedFolder.Parent(CurrentPath);
+        return SharedFolder.Parent(CurrentPath);
+    }
+
+    private void RestoreAddress() => Location.Text = DisplayPath(CurrentPath);
+
+    private void AddressKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { e.Handled = true; SubmitAddress(); }
+        else if (e.Key == Key.Escape) { e.Handled = true; RestoreAddress(); }
+    }
+    private void GoToAddress(object? sender, RoutedEventArgs e) => SubmitAddress();
+
+    private void SubmitAddress()
+    {
+        var address = (Location.Text ?? "").Trim().Trim('"');
+        try
+        {
+            string path;
+            if (address.Length == 0) path = DriveLocations.Root;
+            else if (!isLocal) path = DriveLocations.FromAddress(address, remoteWindows);
+            else if (Path.IsPathFullyQualified(address)) path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(address));
+            else throw new IOException("Enter a full local folder path.");
+            RestoreAddress();
+            Navigate?.Invoke(path);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            RestoreAddress();
+            NavigationError?.Invoke(ex.Message);
+        }
     }
 
     private void GoUp(object? sender, RoutedEventArgs e)

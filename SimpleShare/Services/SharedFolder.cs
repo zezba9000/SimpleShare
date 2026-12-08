@@ -26,7 +26,7 @@ public sealed class SharedFolder
     {
         Root = Path.GetFullPath(root);
         RequireNoLink(Root);
-        if (!Directory.Exists(Root)) throw new DirectoryNotFoundException("The shared folder is unavailable.");
+        if (!Directory.Exists(Root)) throw new DirectoryNotFoundException($"Folder is unavailable: {Root}");
     }
 
     public static void ValidateName(string name)

@@ -4,13 +4,15 @@ SimpleShare is a peer-to-peer file-sharing desktop app for Windows, macOS, and L
 
 ## Share files
 
-1. Open SimpleShare on both devices. In **Settings**, choose the folder to share. The default is the `SimpleShare` folder in your home directory.
+1. Open the current SimpleShare build on both devices.
 2. Select the other device under **Nearby devices**, or enter its address under **Connect by IP**. The receiving device displays its address and listening port under **This device**.
-3. Accept the connection request on the receiving device. Auto-accept is off by default.
-4. The left pane lists this device’s drives. Click **Open** beside a drive or folder, or use **Browse…** to jump to a local folder. The right pane starts in the peer’s shared folder. To browse the peer’s drives, click **↑ Up** at the top of that shared folder. Both devices need a build with drive browsing. The peer can grant access for this connection, including when connection requests are auto-accepted.
+3. Accept the connection request on the receiving device. That connection lets both users browse each other’s drives and copy files in either direction until disconnect. Auto-accept is off by default.
+4. Both panes open at their device’s drive list. Each heading names the computer. Click **Open** beside a drive or folder. The address bar shows the full folder path in that computer’s native format. Copy it, or paste another folder path and press **Enter** or **Go**. Clear the bar and press **Enter** to return to the drive list.
 5. Open the destination folder, select files or folders in the source pane, then choose **Send selected** or **Receive selected**. Copies preserve empty folders and leave existing destination files intact.
 
 Discovery uses UDP port `45830`. File transfers use TCP port `45831` by default. For incoming internet connections, enable **Allow internet connections through my router** in Settings to request UPnP or NAT-PMP forwarding and see the external address. Transfers use unencrypted TCP.
+
+If discovery works in only one direction, check the inbound UDP rule for the executable you actually launched and its active network profile. Windows firewall application rules are tied to the executable’s path. Use **Connect by IP** with the address shown on the other computer to connect directly.
 
 ## Run from source
 

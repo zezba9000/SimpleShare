@@ -72,14 +72,6 @@
       <StackPanel Spacing="16">
         <TextBlock Text="Sharing settings" FontSize="28" FontWeight="SemiBold"/>
         <Border Classes="card">
-          <StackPanel Spacing="10">
-            <TextBlock Text="Shared folder" Classes="section"/>
-            <TextBlock Text="Accepted peers can browse this folder and copy files in either direction." Classes="muted" TextWrapping="Wrap"/>
-            <SelectableTextBlock x:Name="SharePath" TextWrapping="Wrap"/>
-            <Button Content="Choose folder…" Click="ChooseFolder"/>
-          </StackPanel>
-        </Border>
-        <Border Classes="card">
           <StackPanel Spacing="8">
             <TextBlock Text="Connections" Classes="section"/>
             <CheckBox x:Name="AutoAccept" Content="Auto-accept connection requests" Click="SaveOptions"/>

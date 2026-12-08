@@ -80,7 +80,7 @@ SimpleShare/
 - Before a connection: show device list + connect button + settings.
 - After a successful connection: switch to (or show) the dual-pane file browser.
 - Left pane = local files, right pane = remote files.
-- The local pane opens at the drive list. Peer requests start in the configured shared folder. Up from its root requests drive access for that connection. The host resolves approved drive IDs and validates relative paths. Auto-accept applies only to the initial connection.
+- Both panes open at their named device’s drive list. One accepted connection authorizes browsing and copying in both directions. Each pane displays and accepts native folder paths in an editable address bar. On the wire, the host resolves drive IDs and validates relative paths beneath each drive.
 - Support multi-select of files and folders.
 - Provide clear visual feedback for transfers (progress, status, errors).
 
@@ -130,7 +130,7 @@ dotnet test
 - Prefer writing unit tests for pure services (file path handling, message framing, etc.).
 - Exercise the handshake and raw file transfers with loopback sockets.
 
-The solution includes a package-free loopback suite run by `dotnet test`. Each peer exposes one configurable shared folder, initially `~/SimpleShare`. The wire protocol uses a length-prefixed JSON header followed by raw bytes for each file. Received files are staged beside their destination and committed without overwriting existing files. Discovery uses UDP 45830 and the listener prefers TCP 45831. Settings can enable router mapping for incoming internet requests. Connecting to a public IPv4 address also requests a mapping for that session.
+The solution includes a package-free loopback suite run by `dotnet test`. An accepted session exposes drives accessible to each user. The wire protocol uses a length-prefixed JSON header followed by raw bytes for each file. Received files are staged beside their destination and committed without overwriting existing files. Discovery broadcasts on active IPv4 subnets and responds directly to announcements on UDP 45830. The listener prefers TCP 45831. Settings can enable router mapping for incoming internet requests. Connecting to a public IPv4 address also requests a mapping for that session.
 
 ## Security & Safety Notes
 

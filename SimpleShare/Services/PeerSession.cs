@@ -27,23 +27,17 @@ public sealed class PeerSession : IAsyncDisposable
     private readonly Channel<Frame> incoming = Channel.CreateBounded<Frame>(4);
     private Request? pending;
     private int disconnectRequested;
-    private readonly Func<string, CancellationToken, Task<bool>>? approveDrives;
-    private volatile DriveLocations? sharedDrives;
-    public bool PeerSupportsDrives { get; private set; }
+    private readonly Lazy<DriveLocations> drives = new(DriveLocations.Discover);
     public string PeerName { get; }
-    public SharedFolder Folder { get; }
     public Task<string> Completion { get; }
     public event Action<TransferProgress>? Progress;
     public event Action? FilesChanged;
     public event Action<string>? TransferFailed;
 
-    public PeerSession(TcpClient client, string peerName, SharedFolder folder,
-        Func<string, CancellationToken, Task<bool>>? approveDrives = null)
+    public PeerSession(TcpClient client, string peerName)
     {
         this.client = client;
         PeerName = peerName;
-        Folder = folder;
-        this.approveDrives = approveDrives;
         stream = client.GetStream();
         token = lifetime.Token;
         Completion = Task.Run(RunAsync);
@@ -52,7 +46,6 @@ public sealed class PeerSession : IAsyncDisposable
     public async Task<FileEntry[]> ListRemoteAsync(string path)
     {
         var reply = await RequestAsync(new("List", path), "Listing").ConfigureAwait(false);
-        PeerSupportsDrives = reply.CanRequestDrives;
         if (reply.Entries is null || reply.Entries.Length > 8192)
             throw new InvalidDataException("Invalid remote folder listing.");
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -66,11 +59,12 @@ public sealed class PeerSession : IAsyncDisposable
     }
 
     // Called on a worker because enumerating a folder and opening files can block.
-    public Task CopyAsync(bool upload, string source, string destination, IReadOnlyList<FileEntry> selection, string? localRoot = null) =>
+    public Task CopyAsync(bool upload, string localDirectory, string remoteDirectory, IReadOnlyList<FileEntry> selection) =>
         Task.Run(async () =>
         {
-            var local = localRoot == null ? Folder : new SharedFolder(localRoot);
-            foreach (var entry in selection) await CopyItemAsync(local, upload, source, destination, entry);
+            var local = new SharedFolder(localDirectory);
+            foreach (var entry in selection)
+                await CopyItemAsync(local, upload, upload ? "" : remoteDirectory, upload ? remoteDirectory : "", entry);
         }, token);
 
     private async Task CopyItemAsync(SharedFolder local, bool upload, string source, string destination, FileEntry entry)
@@ -178,28 +172,22 @@ public sealed class PeerSession : IAsyncDisposable
                         FileEntry[] entries;
                         if (request.Path == DriveLocations.Root)
                         {
-                            if (sharedDrives == null)
-                            {
-                                if (approveDrives == null || !await approveDrives(PeerName, token))
-                                    throw new UnauthorizedAccessException("The peer did not allow drive access.");
-                                sharedDrives = DriveLocations.Discover();
-                            }
-                            entries = sharedDrives.List();
+                            entries = drives.Value.List();
                         }
                         else
                         {
-                            var (folder, path) = ResolvePeerPath(request.Path);
+                            var (folder, path) = drives.Value.Resolve(request.Path);
                             entries = folder.List(path, token);
                         }
-                        response = new("Listing", Entries: entries, CanRequestDrives: approveDrives != null);
+                        response = new("Listing", Entries: entries);
                         break;
                     case "Get":
-                        var source = ResolvePeerPath(request.Path);
+                        var source = drives.Value.Resolve(request.Path);
                         file = source.Folder.OpenRead(source.RelativePath);
                         response = new("File", request.Path, file.Length);
                         break;
                     case "MakeFolder":
-                        var target = ResolvePeerPath(request.Path);
+                        var target = drives.Value.Resolve(request.Path);
                         target.Folder.CreateFolder(target.RelativePath);
                         FilesChanged?.Invoke();
                         response = new("Ok");
@@ -238,20 +226,13 @@ public sealed class PeerSession : IAsyncDisposable
         finally { writer.Release(); }
     }
 
-    private (SharedFolder Folder, string RelativePath) ResolvePeerPath(string path)
-    {
-        if (!DriveLocations.Contains(path)) return (Folder, path);
-        var drives = sharedDrives ?? throw new UnauthorizedAccessException("Drive access requires approval on this device.");
-        return drives.Resolve(path);
-    }
-
     private async Task<Frame?> ReceiveFileAsync(SharedFolder? destination, string path, long length)
     {
         SharedFolder.IncomingFile? file = null;
         Frame? error = null;
         try
         {
-            var (folder, relativePath) = destination == null ? ResolvePeerPath(path) : (destination, path);
+            var (folder, relativePath) = destination == null ? drives.Value.Resolve(path) : (destination, path);
             file = folder.CreateFile(relativePath);
         }
         catch (Exception ex) when (IsFileError(ex)) { error = Failure(ex); }
