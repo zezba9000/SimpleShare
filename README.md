@@ -8,7 +8,7 @@ SimpleShare is a peer-to-peer file-sharing desktop app for Windows, macOS, and L
 2. Select the other device under **Nearby devices**, or enter its address under **Connect by IP**. The receiving device displays its address and listening port under **This device**.
 3. Accept the connection request on the receiving device. That connection lets both users browse each other’s drives and copy files in either direction until disconnect. Auto-accept is off by default.
 4. Both panes open at their device’s drive list. Each heading names the computer. Click **Open** beside a drive or folder. The address bar shows the full folder path in that computer’s native format. Copy it, or paste another folder path and press **Enter** or **Go**. Clear the bar and press **Enter** to return to the drive list.
-5. Open the destination folder, select files or folders in the source pane, then choose **Send selected** or **Receive selected**. Copies preserve empty folders and leave existing destination files intact.
+5. To download, select files or folders on the right and click **← Copy to this PC**. They go into the folder open on the left. If the left pane still shows the drive list, choose a destination when prompted. To upload, open the destination folder on the right, select local items on the left and click **Copy to remote PC →**. Copies preserve empty folders and leave existing destination files intact.
 
 Discovery uses UDP port `45830`. File transfers use TCP port `45831` by default. For incoming internet connections, enable **Allow internet connections through my router** in Settings to request UPnP or NAT-PMP forwarding and see the external address. Transfers use unencrypted TCP.
 

@@ -89,11 +89,13 @@
       <Grid Grid.Row="1" x:Name="Panes" ColumnDefinitions="*,*" ColumnSpacing="14">
         <v:FilePane x:Name="LocalPane"/><v:FilePane Grid.Column="1" x:Name="RemotePane"/>
       </Grid>
-      <StackPanel Grid.Row="2" x:Name="CopyActions" Orientation="Horizontal" Spacing="10">
-        <Button Classes="primary" Content="Send selected →" Click="SendSelection"/>
-        <Button Content="← Receive selected" Click="ReceiveSelection"/>
-        <Button Content="Refresh" Click="Refresh"/>
-      </StackPanel>
+      <Grid Grid.Row="2" x:Name="CopyActions" ColumnDefinitions="*,*" ColumnSpacing="14">
+        <Button Classes="primary" Content="Copy to remote PC →" Click="SendSelection"/>
+        <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <Button Classes="primary" Content="← Copy to this PC" Click="ReceiveSelection"/>
+          <Button Grid.Column="1" Content="Refresh" Click="Refresh"/>
+        </Grid>
+      </Grid>
       <ProgressBar Grid.Row="3" x:Name="TransferBar" Height="5" Maximum="100"/>
     </Grid>
     <Border Grid.Row="2" BorderBrush="#D6DFDF" BorderThickness="0,1,0,0" Background="White" Padding="24,10">

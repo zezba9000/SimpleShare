@@ -335,17 +335,21 @@ public partial class MainWindow : Window
     private async void BrowseLocal()
     {
         if (session is not { } peer) return;
-        await WorkAsync(peer, async () =>
+        await WorkAsync(peer, () => ChooseLocalFolderAsync(peer, "Browse local files"));
+    }
+
+    private async Task<bool> ChooseLocalFolderAsync(PeerSession peer, string title)
+    {
+        var choices = await StorageProvider.OpenFolderPickerAsync(new()
         {
-            var choices = await StorageProvider.OpenFolderPickerAsync(new()
-            {
-                Title = "Browse local files",
-                SuggestedStartLocation = LocalPane.CurrentPath == DriveLocations.Root ? null :
-                    await StorageProvider.TryGetFolderFromPathAsync(LocalPane.CurrentPath)
-            });
-            if (session == peer && choices.FirstOrDefault()?.TryGetLocalPath() is string path)
-                await LoadPaneAsync(peer, LocalPane, path);
+            Title = title,
+            SuggestedStartLocation = LocalPane.CurrentPath == DriveLocations.Root ? null :
+                await StorageProvider.TryGetFolderFromPathAsync(LocalPane.CurrentPath)
         });
+        using var folder = choices.FirstOrDefault();
+        if (session != peer || folder?.TryGetLocalPath() is not string path) return false;
+        await LoadPaneAsync(peer, LocalPane, path);
+        return session == peer;
     }
     private async void Refresh(object? sender, RoutedEventArgs e)
     {
@@ -356,19 +360,34 @@ public partial class MainWindow : Window
     private async void CopySelection(bool upload)
     {
         if (session is not { } peer) return;
-        if (LocalPane.CurrentPath == DriveLocations.Root || RemotePane.CurrentPath == DriveLocations.Root)
-        {
-            SetStatus("Open a drive in each pane that shows a drive list before copying.");
-            return;
-        }
         var source = upload ? LocalPane : RemotePane;
         var selected = source.Selected;
-        if (selected.Length == 0) { SetStatus($"Select files or folders in the {(upload ? "local" : "remote")} pane."); return; }
+        if (source.CurrentPath == DriveLocations.Root || selected.Length == 0)
+        {
+            SetStatus($"Open a folder and select the files or folders to copy in the {(upload ? "local" : "remote")} pane.");
+            return;
+        }
+        if (upload && RemotePane.CurrentPath == DriveLocations.Root)
+        {
+            SetStatus("Open the destination folder on the remote PC.");
+            return;
+        }
         await WorkAsync(peer, async () =>
         {
+            if (!upload && LocalPane.CurrentPath == DriveLocations.Root &&
+                !await ChooseLocalFolderAsync(peer, "Choose where to save the selected remote items"))
+                return;
             try { await peer.CopyAsync(upload, LocalPane.CurrentPath, RemotePane.CurrentPath, selected); }
-            finally { if (session == peer) await RefreshBothAsync(peer); }
-            if (session == peer) SetStatus($"Copied {selected.Length} selected {(selected.Length == 1 ? "item" : "items")}.");
+            finally
+            {
+                var target = upload ? RemotePane : LocalPane;
+                if (session == peer) await LoadPaneAsync(peer, target, target.CurrentPath);
+            }
+            if (session == peer)
+            {
+                var destination = upload ? peer.PeerName : LocalPane.CurrentPath;
+                SetStatus($"Copied {selected.Length} {(selected.Length == 1 ? "item" : "items")} to {destination}.");
+            }
         });
     }
 
