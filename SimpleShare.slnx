@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SimpleShare/SimpleShare.csproj" />
+  <Project Path="tests/SimpleShare.Tests/SimpleShare.Tests.csproj" />
+</Solution>

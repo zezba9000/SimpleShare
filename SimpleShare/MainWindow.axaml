@@ -1,0 +1,114 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:SimpleShare.Services" xmlns:v="using:SimpleShare.Views"
+        x:Class="SimpleShare.MainWindow" Title="SimpleShare" Width="980" Height="660" MinWidth="740" MinHeight="540"
+        WindowStartupLocation="CenterScreen" RequestedThemeVariant="Light" Background="#F2F5F5">
+  <Window.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#D6DFDF"/>
+      <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="20"/>
+    </Style>
+    <Style Selector="TextBlock.section"><Setter Property="FontSize" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#516568"/><Setter Property="FontSize" Value="13"/></Style>
+    <Style Selector="Button"><Setter Property="CornerRadius" Value="6"/><Setter Property="Padding" Value="12,7"/></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="#076A60"/><Setter Property="Foreground" Value="White"/></Style>
+    <Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Background="#163B3B" Padding="24,16">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Border Width="34" Height="34" Background="#ADF1D4" CornerRadius="8">
+          <Path Stroke="#163B3B" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Data="M 0,5 L 19,5 M 14,0 L 19,5 14,10 M 19,15 L 0,15 M 5,10 L 0,15 5,20"/>
+        </Border>
+        <TextBlock Grid.Column="1" Text="SimpleShare" FontSize="22" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="12,0"/>
+        <Button Grid.Column="2" x:Name="SettingsButton" Background="#E2F2EB" Foreground="#163B3B"
+                Content="Settings" Click="ToggleSettings"/>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="1" Margin="24" x:Name="Lobby" RowDefinitions="Auto,*" RowSpacing="18">
+      <TextBlock Text="Connect to a device" FontSize="28" FontWeight="SemiBold"/>
+      <Grid Grid.Row="1" ColumnDefinitions="3*,2*" ColumnSpacing="16">
+        <Border Classes="card">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+            <TextBlock Classes="section" Text="Nearby devices"/>
+            <ListBox Grid.Row="1" x:Name="Devices" Background="Transparent" BorderThickness="0" SelectionChanged="DeviceSelected">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="s:DeviceInfo">
+                  <StackPanel Spacing="2" Margin="2,4">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding Endpoint}" Classes="muted"/>
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <StackPanel Grid.Row="1" x:Name="NoDevices" VerticalAlignment="Center" Spacing="6" IsHitTestVisible="False">
+              <TextBlock Text="Looking for devices…" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+              <TextBlock Classes="muted" Text="Open SimpleShare on another device on this network." TextWrapping="Wrap" TextAlignment="Center"/>
+            </StackPanel>
+            <Button Grid.Row="2" x:Name="NearbyConnect" HorizontalAlignment="Left" Content="Connect" Classes="primary" IsEnabled="False" Click="ConnectNearby"/>
+          </Grid>
+        </Border>
+        <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="14">
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Classes="section" Text="Connect by IP"/>
+              <TextBox x:Name="Address" PlaceholderText="IP address or IP:port" KeyDown="AddressKey"/>
+              <Button Content="Request connection" Click="ConnectDirect"/>
+            </StackPanel>
+          </Border>
+          <Border Grid.Row="1" Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="section" Text="This device"/>
+              <TextBlock x:Name="DeviceName" FontWeight="SemiBold"/>
+              <SelectableTextBlock x:Name="LocalAddress" TextWrapping="Wrap"/>
+              <TextBlock x:Name="AcceptSummary" Classes="muted" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Grid>
+    </Grid>
+    <ScrollViewer Grid.Row="1" x:Name="SettingsPage" IsVisible="False" Margin="24">
+      <StackPanel Spacing="16">
+        <TextBlock Text="Sharing settings" FontSize="28" FontWeight="SemiBold"/>
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Shared folder" Classes="section"/>
+            <TextBlock Text="Accepted peers can browse this folder and copy files in either direction." Classes="muted" TextWrapping="Wrap"/>
+            <SelectableTextBlock x:Name="SharePath" TextWrapping="Wrap"/>
+            <Button Content="Choose folder…" Click="ChooseFolder"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="card">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Connections" Classes="section"/>
+            <CheckBox x:Name="AutoAccept" Content="Auto-accept connection requests" Click="SaveOptions"/>
+            <CheckBox x:Name="InternetMode" Content="Allow internet connections through my router" Click="SaveOptions"/>
+            <SelectableTextBlock x:Name="RouterState" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="1" x:Name="Browser" IsVisible="False" Margin="24" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="SessionTitle" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <Button Grid.Column="1" Content="Disconnect" Click="Disconnect"/>
+      </Grid>
+      <Grid Grid.Row="1" x:Name="Panes" ColumnDefinitions="*,*" ColumnSpacing="14">
+        <v:FilePane x:Name="LocalPane"/><v:FilePane Grid.Column="1" x:Name="RemotePane"/>
+      </Grid>
+      <StackPanel Grid.Row="2" x:Name="CopyActions" Orientation="Horizontal" Spacing="10">
+        <Button Classes="primary" Content="Send selected →" Click="SendSelection"/>
+        <Button Content="← Receive selected" Click="ReceiveSelection"/>
+        <Button Content="Refresh" Click="Refresh"/>
+      </StackPanel>
+      <ProgressBar Grid.Row="3" x:Name="TransferBar" Height="5" Maximum="100"/>
+    </Grid>
+    <Border Grid.Row="2" BorderBrush="#D6DFDF" BorderThickness="0,1,0,0" Background="White" Padding="24,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <TextBlock x:Name="Status" Classes="muted" VerticalAlignment="Center" Text="Starting…" TextWrapping="Wrap" MaxLines="3"/>
+        <Button Grid.Column="1" x:Name="CancelConnect" IsVisible="False" Content="Cancel request" Click="CancelRequest"/>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

@@ -1,0 +1,2 @@
+/publish.sh text eol=lf
+/publish.bat text eol=crlf

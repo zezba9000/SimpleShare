@@ -1,0 +1,17 @@
+# .NET build, test and publish output
+[Bb]in/
+[Oo]bj/
+TestResults/
+/artifacts/publish/
+
+# Local IDE state
+.vs/
+.idea/
+*.user
+*.suo
+*.sln.DotSettings.user
+
+# Desktop metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

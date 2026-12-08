@@ -1,0 +1,12 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SimpleShare.Views.RequestDialog" Title="Connection request" WindowStartupLocation="CenterOwner"
+        Width="440" SizeToContent="Height" CanResize="False" ShowInTaskbar="False">
+  <StackPanel Margin="24" Spacing="14">
+    <TextBlock Text="Connection request" FontWeight="SemiBold" FontSize="22"/>
+    <TextBlock x:Name="Description" TextWrapping="Wrap"/>
+    <TextBlock x:Name="FolderPath" TextWrapping="Wrap" FontWeight="SemiBold"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Decline" Click="Decline"/><Button Content="Accept" Click="Accept"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

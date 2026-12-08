@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="using:SimpleShare.Services" x:Class="SimpleShare.Views.FilePane">
+  <Border Classes="card" Padding="0">
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+      <TextBlock x:Name="Heading" Classes="section" Margin="18,16,18,8"/>
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="14,0,14,12">
+        <Button x:Name="Up" Content="↑ Up" Click="GoUp" IsEnabled="False"/>
+        <TextBlock x:Name="Location" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="/"/>
+      </Grid>
+      <ListBox Grid.Row="2" x:Name="Files" SelectionMode="Multiple" DoubleTapped="OpenFolder" KeyDown="OnKey"
+               BorderThickness="0,1" BorderBrush="#D8E0E3" Background="White">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="s:FileEntry">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="3,3">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
+              <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Detail}"/>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Grid.Row="2" x:Name="Empty" IsHitTestVisible="False" HorizontalAlignment="Center"
+                 VerticalAlignment="Center" Classes="muted" Text="This folder is empty."/>
+      <TextBlock Grid.Row="3" x:Name="Count" Classes="muted" Margin="16,9"/>
+    </Grid>
+  </Border>
+</UserControl>
