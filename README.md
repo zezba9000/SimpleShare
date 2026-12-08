@@ -26,18 +26,20 @@ Run the loopback file-transfer tests with `dotnet test SimpleShare.slnx`.
 
 ## Publish a self-contained release
 
-Both scripts publish the desktop app in Release configuration and include the .NET runtime. Pass a runtime identifier to build one target, or omit it to build all six.
+Both scripts publish the desktop app in Release configuration and include the .NET runtime. Pass a runtime identifier to build one target, or omit it to build all seven.
 
-| Platform | x64 | ARM64 |
-| --- | --- | --- |
-| Windows | `win-x64` | `win-arm64` |
-| macOS | `osx-x64` (Intel) | `osx-arm64` (Apple silicon) |
-| Linux | `linux-x64` | `linux-arm64` |
+| Platform | x86 (32-bit) | x64 | ARM64 |
+| --- | --- | --- | --- |
+| Windows | `win-x86` | `win-x64` | `win-arm64` |
+| macOS | — | `osx-x64` (Intel) | `osx-arm64` (Apple silicon) |
+| Linux | — | `linux-x64` | `linux-arm64` |
+
+Microsoft publishes the 32-bit x86 runtime for Windows only. [.NET 10 runtime downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
 **Windows** (Command Prompt or PowerShell)
 
 ```bat
-.\publish.bat win-x64
+.\publish.bat win-x86
 ```
 
 **macOS or Linux** (example for Apple silicon)
