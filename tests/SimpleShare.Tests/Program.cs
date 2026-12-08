@@ -24,8 +24,11 @@ try
     bool allow = false;
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));
     var token = deadline.Token;
+    bool allowDrives = false;
+    int drivePrompts = 0;
     await using var host = new HostService((_, _, _) => Task.FromResult(allow ? right : null),
-        async peer => { await incoming.Writer.WriteAsync(peer); await peer.Completion; }, 0);
+        async peer => { await incoming.Writer.WriteAsync(peer); await peer.Completion; }, 0,
+        (_, _) => { drivePrompts++; return Task.FromResult(allowDrives); });
     await using var client = new HostService((_, _, _) => Task.FromResult<SharedFolder?>(null),
         async peer => { await outgoing.Writer.WriteAsync(peer); await peer.Completion; }, 0);
     var endpoint = new IPEndPoint(IPAddress.Loopback, host.Port);
@@ -60,6 +63,35 @@ try
     await MustFail(() => a.ListRemoteAsync("../other"), typeof(IOException));
     await CheckListing();
 
+    var browsed = new SharedFolder(root.CreateSubdirectory("local browser").FullName);
+    browsed.CreateFolder("work");
+    await File.WriteAllBytesAsync(Path.Combine(browsed.Root, "work", "draft.bin"), payload);
+    await a.CopyAsync(true, "", "received", browsed.List("", token), browsed.Root).WaitAsync(token);
+    Check(File.ReadAllBytes(Path.Combine(right.Root, "received", "work", "draft.bin")).SequenceEqual(payload), "Send from browsed folder");
+    await a.CopyAsync(false, "received", "", [new("notes.bin", false, 0)], browsed.Root).WaitAsync(token);
+    Check(File.ReadAllBytes(Path.Combine(browsed.Root, "notes.bin")).SequenceEqual(other), "Receive into browsed folder");
+    Check(!(await b.ListRemoteAsync("").WaitAsync(token)).Any(f => f.Name == "work"), "Browsing preserves peer's shared root");
+
+    var drive = OperatingSystem.IsWindows() ? root.FullName[..1] : "Filesystem";
+    var drivePath = SharedFolder.Child(DriveLocations.Root, drive);
+    var nativeRoot = Path.GetPathRoot(root.FullName)!;
+    var outsideShare = drivePath + "/" + Path.GetRelativePath(nativeRoot, browsed.Root).Replace(Path.DirectorySeparatorChar, '/');
+    Check(a.PeerSupportsDrives, "Remote advertises drive browsing");
+    await MustFail(() => a.ListRemoteAsync(outsideShare), typeof(IOException), "approval");
+    await MustFail(() => a.CopyAsync(true, "", outsideShare, [new("empty.txt", false, 0)]), typeof(IOException), "approval");
+    await MustFail(() => a.ListRemoteAsync(DriveLocations.Root), typeof(IOException), "allow");
+    allowDrives = true;
+    var drives = await a.ListRemoteAsync(DriveLocations.Root);
+    Check(drives.Any(f => f.IsDrive && f.IsFolder && f.Name == drive), "Approved drive listing");
+    Check((await a.ListRemoteAsync(outsideShare)).Any(f => f.Name == "work"), "Navigate beyond the shared folder");
+    await a.CopyAsync(true, "", outsideShare, [new("empty.txt", false, 0)]);
+    Check(File.Exists(Path.Combine(browsed.Root, "empty.txt")), "Send to selected remote drive folder");
+    await a.CopyAsync(false, outsideShare + "/work", "", [new("draft.bin", false, 0)]);
+    Check(File.ReadAllBytes(Path.Combine(left.Root, "draft.bin")).SequenceEqual(payload), "Receive from selected remote drive folder");
+    await MustFail(() => a.ListRemoteAsync(drivePath + "/../outside"), typeof(IOException));
+    await a.ListRemoteAsync(DriveLocations.Root);
+    Check(drivePrompts == 2, "Drive access granted once for this session");
+
     var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     b.Progress += p => { if (!p.Sending && p.Path == "interrupted.bin") started.TrySetResult(); };
     using (var file = File.Create(Path.Combine(left.Root, "interrupted.bin"))) file.SetLength(64L * 1024 * 1024);
@@ -73,6 +105,7 @@ try
 
     var again = client.ConnectAsync(endpoint, left, token);
     var reconnected = await outgoing.Reader.ReadAsync(token);
+    await MustFail(() => reconnected.ListRemoteAsync(outsideShare), typeof(IOException), "approval");
     await reconnected.DisposeAsync();
     await again.WaitAsync(token);
     Console.WriteLine("Passed path validation, handshake, simultaneous transfers, collision recovery, interrupted writes, and reconnect.");

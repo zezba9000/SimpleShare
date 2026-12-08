@@ -80,6 +80,7 @@ SimpleShare/
 - Before a connection: show device list + connect button + settings.
 - After a successful connection: switch to (or show) the dual-pane file browser.
 - Left pane = local files, right pane = remote files.
+- The local pane opens at the drive list. Peer requests start in the configured shared folder. Up from its root requests drive access for that connection. The host resolves approved drive IDs and validates relative paths. Auto-accept applies only to the initial connection.
 - Support multi-select of files and folders.
 - Provide clear visual feedback for transfers (progress, status, errors).
 

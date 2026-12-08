@@ -37,8 +37,9 @@ public partial class MainWindow : Window
         InitializeComponent();
         Devices.ItemsSource = devices;
         DeviceName.Text = Environment.MachineName;
-        LocalPane.SetHeading("Local files");
-        RemotePane.SetHeading("Remote files");
+        LocalPane.Configure(local: true);
+        RemotePane.Configure(local: false);
+        LocalPane.BrowseRequested += BrowseLocal;
         LocalPane.Navigate += path => Navigate(LocalPane, path);
         RemotePane.Navigate += path => Navigate(RemotePane, path);
         timer.Tick += Tick;
@@ -56,7 +57,7 @@ public partial class MainWindow : Window
             catch (Exception ex) { message = $"Check your shared folder in Settings. {ex.Message}"; }
             if (closing) return;
             UpdateSettings();
-            host = new HostService(ApproveAsync, ShowSessionAsync);
+            host = new HostService(ApproveAsync, ShowSessionAsync, approveDrives: ApproveDriveAccessAsync);
             try
             {
                 discovery = new DiscoveryService(host.Instance, host.Port,
@@ -212,6 +213,15 @@ public partial class MainWindow : Window
             catch (Exception ex) { SetStatus(ex.Message); return null; }
         });
 
+    private Task<bool> ApproveDriveAccessAsync(string name, CancellationToken token) =>
+        Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            if (closing || token.IsCancellationRequested) return false;
+            var dialog = RequestDialog.ForDriveAccess(name);
+            using var cancel = token.Register(() => Dispatcher.UIThread.Post(() => { if (dialog.IsVisible) dialog.Close(false); }));
+            return await dialog.ShowDialog<bool>(this) && !token.IsCancellationRequested;
+        });
+
     private void DeviceSelected(object? sender, SelectionChangedEventArgs e) => NearbyConnect.IsEnabled = Devices.SelectedItem != null;
     private void ConnectNearby(object? sender, RoutedEventArgs e)
     {
@@ -280,7 +290,7 @@ public partial class MainWindow : Window
         SessionTitle.Text = $"Connected to {peer.PeerName}";
         SettingsButton.Content = "Settings";
         TransferBar.Value = 0;
-        LocalPane.Display("", []);
+        LocalPane.Display(DriveLocations.Root, []);
         RemotePane.Display("", []);
         void Report(TransferProgress p) => Dispatcher.UIThread.Post(() =>
         {
@@ -313,9 +323,20 @@ public partial class MainWindow : Window
 
     private async Task LoadPaneAsync(PeerSession peer, FilePane pane, string path)
     {
-        var entries = pane == LocalPane
-            ? await Task.Run(() => peer.Folder.List(path, lifetime.Token))
-            : await peer.ListRemoteAsync(path);
+        FileEntry[] entries;
+        if (pane == LocalPane)
+            entries = await Task.Run(() => path == DriveLocations.Root
+                ? DriveLocations.Discover().List() : new SharedFolder(path).List("", lifetime.Token));
+        else
+        {
+            if (path == DriveLocations.Root)
+            {
+                if (!peer.PeerSupportsDrives) throw new IOException($"Update SimpleShare on {peer.PeerName} and reconnect to browse its drives.");
+                SetStatus($"Requesting drives from {peer.PeerName}…");
+            }
+            entries = await peer.ListRemoteAsync(path);
+            if (path == DriveLocations.Root && session == peer) SetStatus($"Opened drives on {peer.PeerName}.");
+        }
         if (session == peer) pane.Display(path, entries);
     }
 
@@ -343,6 +364,22 @@ public partial class MainWindow : Window
     {
         if (session is { } peer) await WorkAsync(peer, () => LoadPaneAsync(peer, pane, path));
     }
+
+    private async void BrowseLocal()
+    {
+        if (session is not { } peer) return;
+        await WorkAsync(peer, async () =>
+        {
+            var choices = await StorageProvider.OpenFolderPickerAsync(new()
+            {
+                Title = "Browse local files",
+                SuggestedStartLocation = LocalPane.CurrentPath == DriveLocations.Root ? null :
+                    await StorageProvider.TryGetFolderFromPathAsync(LocalPane.CurrentPath)
+            });
+            if (session == peer && choices.FirstOrDefault()?.TryGetLocalPath() is string path)
+                await LoadPaneAsync(peer, LocalPane, path);
+        });
+    }
     private async void Refresh(object? sender, RoutedEventArgs e)
     {
         if (session is { } peer) await WorkAsync(peer, () => RefreshBothAsync(peer));
@@ -352,13 +389,22 @@ public partial class MainWindow : Window
     private async void CopySelection(bool upload)
     {
         if (session is not { } peer) return;
+        if (LocalPane.CurrentPath == DriveLocations.Root || RemotePane.CurrentPath == DriveLocations.Root)
+        {
+            SetStatus("Open a drive in each pane that shows a drive list before copying.");
+            return;
+        }
         var source = upload ? LocalPane : RemotePane;
-        var target = upload ? RemotePane : LocalPane;
         var selected = source.Selected;
         if (selected.Length == 0) { SetStatus($"Select files or folders in the {(upload ? "local" : "remote")} pane."); return; }
         await WorkAsync(peer, async () =>
         {
-            try { await peer.CopyAsync(upload, source.CurrentPath, target.CurrentPath, selected); }
+            var remotePath = RemotePane.CurrentPath;
+            try
+            {
+                await peer.CopyAsync(upload, upload ? "" : remotePath, upload ? remotePath : "", selected,
+                    localRoot: LocalPane.CurrentPath);
+            }
             finally { if (session == peer) await RefreshBothAsync(peer); }
             if (session == peer) SetStatus($"Copied {selected.Length} selected {(selected.Length == 1 ? "item" : "items")}.");
         });

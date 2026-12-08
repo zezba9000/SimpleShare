@@ -6,9 +6,10 @@ using System.Threading;
 
 namespace SimpleShare.Services;
 
-public sealed record FileEntry(string Name, bool IsFolder, long Size)
+public sealed record FileEntry(string Name, bool IsFolder, long Size, bool IsDrive = false)
 {
-    public string Detail => IsFolder ? "Folder" : Size switch
+    public string DisplayName => IsDrive ? DriveLocations.Label(Name) : Name;
+    public string Detail => IsDrive ? "Drive" : IsFolder ? "Folder" : Size switch
     {
         < 1024 => $"{Size:N0} B",
         < 1048576 => $"{Size / 1024d:N1} KB",

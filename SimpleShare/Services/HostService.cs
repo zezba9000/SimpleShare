@@ -17,14 +17,17 @@ public sealed class HostService : IAsyncDisposable
     private readonly CancellationTokenSource stopping = new();
     private readonly Func<string, string, CancellationToken, Task<SharedFolder?>> approve;
     private readonly Func<PeerSession, Task> showSession;
+    private readonly Func<string, CancellationToken, Task<bool>>? approveDrives;
     private readonly Task accepting;
     private int occupied;
 
     public HostService(Func<string, string, CancellationToken, Task<SharedFolder?>> approve,
-        Func<PeerSession, Task> showSession, int port = DefaultPort)
+        Func<PeerSession, Task> showSession, int port = DefaultPort,
+        Func<string, CancellationToken, Task<bool>>? approveDrives = null)
     {
         this.approve = approve;
         this.showSession = showSession;
+        this.approveDrives = approveDrives;
         listener = CreateListener(port);
         try { listener.Start(); }
         catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse && port != 0)
@@ -139,7 +142,7 @@ public sealed class HostService : IAsyncDisposable
     private async Task RunSessionAsync(TcpClient client, string name, SharedFolder folder)
     {
         using var registration = stopping.Token.Register(client.Dispose);
-        await using var session = new PeerSession(client, name, folder);
+        await using var session = new PeerSession(client, name, folder, approveDrives);
         await showSession(session).ConfigureAwait(false);
     }
 
