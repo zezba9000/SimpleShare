@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Title += " v1.0.0";
         Devices.ItemsSource = devices;
         DeviceName.Text = Environment.MachineName;
         LocalPane.Configure(local: true);
