@@ -1,2 +1,4 @@
 /publish.sh text eol=lf
 /publish.bat text eol=crlf
+/publish_to_github.sh text eol=lf
+/publish_to_github.bat text eol=crlf

@@ -18,7 +18,7 @@ If discovery works in only one direction, check the inbound UDP rule for the exe
 
 ## Run from source
 
-Install the .NET 10 SDK or a newer SDK that can target `net10.0`. Start the app from the repository root.
+Install the .NET 10 SDK or a newer SDK that can target `net10.0`. Check out [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) beside this repository, so `../SimpleUpdate/SimpleUpdate/SimpleUpdate.csproj` exists. The app references the updater core and links its Avalonia update button. Start the app from the SimpleShare repository root.
 
 ```sh
 dotnet run --project SimpleShare/SimpleShare.csproj
@@ -51,3 +51,11 @@ sh ./publish.sh osx-arm64
 ```
 
 Distribute the entire `artifacts/publish/<runtime-id>/` directory. Launch `SimpleShare.exe` on Windows or run `./SimpleShare` on macOS and Linux. If copying the directory from Windows drops the executable permission, run `chmod +x SimpleShare` in the destination directory first.
+
+To publish an updatable GitHub release, install Python 3 and sign in to the GitHub CLI (`gh`). From the repository root run `.\publish_to_github.bat 1.2.3` on Windows or `sh ./publish_to_github.sh 1.2.3` on macOS/Linux. For local archives without a GitHub login or upload, append `--package-only`, for example `sh ./publish_to_github.sh 1.2.3 --package-only`. Both forms set the version metadata in your checkout.
+
+## Updating SimpleShare
+
+Extract the release archive for your OS and architecture into its own writable folder and keep the files together. A source build or raw publish folder can check for updates, but installing requires the `simpleupdate.files.json` manifest from a release package. SimpleShare quietly checks its GitHub releases on startup. If a newer build is available, **Check for updates** at the top of the window changes to **Update available…**. Click the button at any time for a result, including when you’re offline.
+
+Restarting closes the current sharing session and interrupts file transfers. Finish copying files first, or choose **Not now** to stay connected. Only **Install and restart** starts the download; leave SimpleShare running and the updater will relaunch it. Reconnect to your peer when you’re ready.

@@ -15,6 +15,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using SimpleShare.Services;
 using SimpleShare.Views;
+using SimpleUpdate.Integrations;
 
 namespace SimpleShare;
 
@@ -35,7 +36,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Title += " v1.0.0";
+        Title += $" v{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
+        UpdateButton.Attach(this, Updates, "Restarting SimpleShare closes the active sharing session and interrupts any file transfers. Finish copying files before installing.");
         Devices.ItemsSource = devices;
         DeviceName.Text = Environment.MachineName;
         LocalPane.Configure(local: true);
