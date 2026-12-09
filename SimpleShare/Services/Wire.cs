@@ -10,11 +10,11 @@ namespace SimpleShare.Services;
 // Each control frame is a big-endian 32-bit length and a UTF-8 JSON header.
 // Put and File frames are followed immediately by exactly Length raw bytes.
 internal sealed record Frame(string Type, string Path = "", long Length = 0, string Text = "",
-    FileEntry[]? Entries = null, Guid Instance = default, bool DeviceBrowsing = false);
+    FileEntry[]? Entries = null, Guid Instance = default, bool DeviceBrowsing = false, bool SharedFoldersOnly = false);
 
 internal static class Wire
 {
-    public const string Hello = "SimpleShare/1";
+    public const string Hello = "SimpleShare/2";
     private const int MaxHeader = 4 * 1024 * 1024;
 
     public static async Task<Frame> ReadAsync(Stream stream, CancellationToken token, int limit = MaxHeader)

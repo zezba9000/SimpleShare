@@ -13,6 +13,9 @@ try
     foreach (var path in new[] { "../other", "/tmp", "C:/root", "dir/../x", "a\\b", "CON.txt", "a.", "a//b" })
         await MustFail(() => Task.Run(() => left.CreateFolder(path)), typeof(InvalidDataException));
     Check(!new ShareSettings().AutoAccept, "Requests require approval by default.");
+    var legacy = JsonSerializer.Deserialize<ShareSettings>("""{"AutoAccept":true,"InternetMode":true}""")!;
+    Check(legacy.AutoAccept && legacy.InternetMode && !legacy.SharedFoldersOnly && legacy.SharedFolders.Length == 0,
+        "Existing settings retain full access and connection preferences.");
 
     left.CreateFolder("photos/empty");
     var payload = RandomNumberGenerator.GetBytes(4 * 1024 * 1024 + 17);
@@ -27,10 +30,12 @@ try
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));
     var token = deadline.Token;
     int hostPrompts = 0;
+    var hostSettings = new ShareSettings();
+    var clientSettings = new ShareSettings();
     await using var host = new HostService((_, _, _) => { hostPrompts++; return Task.FromResult(allow); },
-        async peer => { await incoming.Writer.WriteAsync(peer); await peer.Completion; }, 0);
+        async peer => { await incoming.Writer.WriteAsync(peer); await peer.Completion; }, 0, () => hostSettings);
     await using var client = new HostService((_, _, _) => throw new Exception("Unexpected reverse connection"),
-        async peer => { await outgoing.Writer.WriteAsync(peer); await peer.Completion; }, 0);
+        async peer => { await outgoing.Writer.WriteAsync(peer); await peer.Completion; }, 0, () => clientSettings);
     var endpoint = new IPEndPoint(IPAddress.Loopback, host.Port);
 
     await MustFail(() => client.ConnectAsync(endpoint, token), typeof(IOException), "declined");
@@ -40,6 +45,18 @@ try
     var b = await incoming.Reader.ReadAsync(token);
     string NativeAddress(string path) => OperatingSystem.IsMacOS() && path.StartsWith("/var/") ? "/private" + path : path;
     string DevicePath(string path) => DriveLocations.FromAddress(NativeAddress(path), OperatingSystem.IsWindows());
+    Check(FileLocations.FromHomeAddress("~/") == FileLocations.Home &&
+        FileLocations.FromHomeAddress("~/My Files/Docs") == FileLocations.Home + "/My Files/Docs", "Shared Home addresses");
+    await MustFail(() => Task.FromResult(FileLocations.FromHomeAddress(left.Root)), typeof(IOException));
+    var linked = Path.Combine(root.FullName, "linked");
+    try { Directory.CreateSymbolicLink(linked, left.Root); }
+    catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows()) { /* Requires developer mode or elevation. */ }
+    catch (IOException ex) when (OperatingSystem.IsWindows() && (ex.HResult & 0xffff) == 1314) { }
+    if (Directory.Exists(linked))
+    {
+        var linkedRoots = FileLocations.FromSharedFolders([NativeAddress(Path.Combine(linked, "photos"))]);
+        await MustFail(() => Task.FromResult(linkedRoots.Resolve(FileLocations.Home + "/photos")), typeof(IOException), "Linked");
+    }
     string rightPath = DevicePath(right.Root), leftPath = DevicePath(left.Root);
     var deviceListings = await Task.WhenAll(a.ListRemoteAsync(DriveLocations.Root), b.ListRemoteAsync(DriveLocations.Root)).WaitAsync(token);
     Check(deviceListings.All(entries => entries.Length > 0 && entries.All(f => f.IsDrive)), "Both device roots list drives");
@@ -92,25 +109,64 @@ try
     Check(!File.Exists(Path.Combine(right.Root, "interrupted.bin")) &&
         !Directory.EnumerateFiles(right.Root, ".simpleshare-part-*").Any(), "Partial transfer cleanup");
 
+    var duplicate = root.CreateSubdirectory("second/right");
+    hostSettings = new() { SharedFoldersOnly = true, SharedFolders = [NativeAddress(right.Root), NativeAddress(duplicate.FullName)] };
+    var saved = JsonSerializer.Deserialize<ShareSettings>(JsonSerializer.Serialize(hostSettings))!;
+    Check(saved.SharedFoldersOnly && saved.SharedFolders.SequenceEqual(hostSettings.SharedFolders), "Folder settings round trip");
     var again = client.ConnectAsync(endpoint, token);
     var reconnected = await outgoing.Reader.ReadAsync(token);
-    await reconnected.ListRemoteAsync(DriveLocations.Root).WaitAsync(token);
+    var reverse = await incoming.Reader.ReadAsync(token);
+    Check(reconnected.RemoteRoot == FileLocations.Home && reverse.RemoteRoot == DriveLocations.Root, "Peers choose modes independently");
+    var shares = await reconnected.ListRemoteAsync(reconnected.RemoteRoot);
+    Check(shares.Select(e => e.Name).SequenceEqual(["right", "right (2)"]) && shares.All(e => e.IsFolder && !e.IsDrive),
+        "Home shows only named shared folders and disambiguates matching names");
+    var firstShare = FileLocations.FromHomeAddress("~/right");
+    var secondShare = FileLocations.FromHomeAddress("~/right (2)");
+    Check((await reconnected.ListRemoteAsync(firstShare)).Any(f => f.Name == "notes.bin"), "Open first shared folder");
+    await reconnected.CopyAsync(true, left.Root, secondShare, [new("empty.txt", false, 0), new("photos", true, 0)]).WaitAsync(token);
+    Check(File.ReadAllBytes(Path.Combine(duplicate.FullName, "photos", "image.bin")).SequenceEqual(payload), "Upload into second share");
+    var download = root.CreateSubdirectory("download");
+    await reconnected.CopyAsync(false, download.FullName, FileLocations.Home, [new("right (2)", true, 0)]).WaitAsync(token);
+    Check(File.Exists(Path.Combine(download.FullName, "right (2)", "empty.txt")), "Download a whole share from Home");
+    await MustFail(() => reconnected.ListRemoteAsync(DriveLocations.Root), typeof(IOException));
+    await MustFail(() => reconnected.ListRemoteAsync(leftPath), typeof(IOException));
+    await MustFail(() => reconnected.ListRemoteAsync(firstShare + "/../left"), typeof(IOException));
+    await MustFail(() => reconnected.CopyAsync(false, download.FullName, leftPath, [new("notes.bin", false, 0)]), typeof(IOException));
+    await File.WriteAllTextAsync(Path.Combine(left.Root, "unshared-destination.txt"), "not exported");
+    await MustFail(() => reconnected.CopyAsync(true, left.Root, rightPath, [new("unshared-destination.txt", false, 0)]), typeof(IOException));
+    await MustFail(() => reconnected.CopyAsync(true, left.Root, FileLocations.Home, [new("photos", true, 0)]), typeof(IOException));
+    Check(!File.Exists(Path.Combine(right.Root, "unshared-destination.txt")) && (await reconnected.ListRemoteAsync(secondShare)).Length == 2,
+        "Declined writes leave disk and session intact");
     await reconnected.DisposeAsync();
     await again.WaitAsync(token);
+
+    clientSettings = hostSettings with { SharedFolders = [] };
+    hostSettings = saved with { SharedFolders = [NativeAddress(right.Root)] };
+    var third = client.ConnectAsync(endpoint, token);
+    var reduced = await outgoing.Reader.ReadAsync(token);
+    var empty = await incoming.Reader.ReadAsync(token);
+    Check((await reduced.ListRemoteAsync(reduced.RemoteRoot)).Length == 1, "Removed shares disappear on reconnect");
+    await MustFail(() => reduced.ListRemoteAsync(secondShare), typeof(IOException));
+    Check(empty.RemoteRoot == FileLocations.Home && (await empty.ListRemoteAsync(empty.RemoteRoot)).Length == 0,
+        "An outgoing connection can expose an empty Home");
+    await MustFail(() => empty.ListRemoteAsync(leftPath), typeof(IOException));
+    await reduced.DisposeAsync();
+    await third.WaitAsync(token);
     // Only the simulated peer can announce to the service; it must learn the host from a direct reply.
     var discovered = new TaskCompletionSource<DeviceInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
     var myId = Guid.NewGuid();
     await using var discovery = new DiscoveryService(myId, host.Port, d => discovered.TrySetResult(d), Console.WriteLine, new(IPAddress.Loopback, 0));
     using var oneWay = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
     var peerId = Guid.NewGuid();
-    var announcement = JsonSerializer.SerializeToUtf8Bytes(new { Protocol = "SimpleShare/1", Id = peerId, Name = "Peer", Port = client.Port });
+    var announcement = JsonSerializer.SerializeToUtf8Bytes(new { Protocol = "SimpleShare/2", Id = peerId, Name = "Peer", Port = client.Port });
     await oneWay.SendAsync(announcement, new IPEndPoint(IPAddress.Loopback, discovery.Port), token);
     var response = await oneWay.ReceiveAsync(token);
     using var reply = JsonDocument.Parse(response.Buffer);
     Check((await discovered.Task.WaitAsync(token)).Id == peerId && reply.RootElement.GetProperty("IsReply").GetBoolean()
         && reply.RootElement.GetProperty("Id").GetGuid() == myId && reply.RootElement.GetProperty("Port").GetInt32() == host.Port,
         "One-way announcement discovers both endpoints");
-    Console.WriteLine("Passed two-way browsing, native addresses, transfers, path validation, reconnect and asymmetric discovery.");
+    await TransportTests.RunAsync();
+    Console.WriteLine("Passed two-way browsing, access modes, transfers, path validation, reconnect and asymmetric discovery.");
 }
 finally { root.Delete(true); }
 

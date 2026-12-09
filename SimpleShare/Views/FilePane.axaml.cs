@@ -18,6 +18,7 @@ public partial class FilePane : UserControl
 
     private bool isLocal;
     private bool remoteWindows;
+    private string root = DriveLocations.Root;
 
     public FilePane()
     {
@@ -33,8 +34,9 @@ public partial class FilePane : UserControl
         Empty.Text = local ? "This folder is empty. Browse to a folder containing files." : "This folder is empty.";
     }
 
-    public void SetDeviceName(string name)
+    public void SetDeviceName(string name, string rootPath = DriveLocations.Root)
     {
+        root = rootPath;
         Heading.Text = $"{(isLocal ? "Local" : "Remote")} · {name}";
         Location.PlaceholderText = isLocal ? "This device" : name;
     }
@@ -47,12 +49,14 @@ public partial class FilePane : UserControl
         if (!isLocal && path == DriveLocations.Root && entries.Length != 0)
             remoteWindows = entries.All(e => e.Name != "Filesystem");
         if (pathChanged || !Location.IsFocused) RestoreAddress();
-        ToolTip.SetTip(Location, path == DriveLocations.Root ? "Paste a folder path and press Enter" : DisplayPath(path));
+        ToolTip.SetTip(Location, path == FileLocations.Home ? "Home · shared folders" :
+            path == DriveLocations.Root ? "Paste a folder path and press Enter" : DisplayPath(path));
         Up.IsEnabled = ParentPath() != null;
         Files.ItemsSource = entries;
         foreach (var entry in entries)
             if (selection.Contains(entry)) Files.SelectedItems?.Add(entry);
         Empty.IsVisible = entries.Length == 0;
+        if (!isLocal) Empty.Text = path == FileLocations.Home ? "This device has not shared any folders." : "This folder is empty.";
         UpdateCount();
     }
 
@@ -65,6 +69,7 @@ public partial class FilePane : UserControl
 
     private string DisplayPath(string path)
     {
+        if (root == FileLocations.Home) return "~" + path[FileLocations.Home.Length..];
         if (path == DriveLocations.Root) return "";
         if (!isLocal)
         {
@@ -77,7 +82,7 @@ public partial class FilePane : UserControl
 
     private string? ParentPath()
     {
-        if (CurrentPath == DriveLocations.Root) return null;
+        if (CurrentPath == root) return null;
         if (isLocal) return Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(CurrentPath)) ?? DriveLocations.Root;
         return SharedFolder.Parent(CurrentPath);
     }
@@ -97,7 +102,8 @@ public partial class FilePane : UserControl
         try
         {
             string path;
-            if (address.Length == 0) path = DriveLocations.Root;
+            if (address.Length == 0) path = root;
+            else if (root == FileLocations.Home) path = FileLocations.FromHomeAddress(address);
             else if (!isLocal) path = DriveLocations.FromAddress(address, remoteWindows);
             else if (Path.IsPathFullyQualified(address)) path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(address));
             else throw new IOException("Enter a full local folder path.");

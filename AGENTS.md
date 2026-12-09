@@ -4,7 +4,7 @@
 
 **SimpleShare** is a cross-platform (Windows, macOS, Linux) peer-to-peer file sharing application built with C# and Avalonia UI.
 
-It uses raw TCP streams for file transfers. Local network discovery is performed via periodic socket broadcasts. Internet connections to known remote IP addresses are supported by automatically opening router ports using existing `NATUtils` methods.
+It streams files over AES-GCM encrypted TLS connections on TCP. Local network discovery is performed via periodic UDP broadcasts. Internet connections to known remote IP addresses are supported by automatically opening router ports using existing `NATUtils` methods.
 
 ### Core User Flow
 
@@ -80,7 +80,7 @@ SimpleShare/
 - Before a connection: show device list + connect button + settings.
 - After a successful connection: switch to (or show) the dual-pane file browser.
 - Left pane = local files, right pane = remote files.
-- Both panes open at their named device’s drive list. One accepted connection authorizes browsing and copying in both directions. Each pane displays and accepts native folder paths in an editable address bar. On the wire, the host resolves drive IDs and validates relative paths beneath each drive.
+- Each device independently grants Full Access (default, drive list and native paths) or Share Folders (virtual Home with `~/` paths, only the configured folders). The local pane remains unrestricted. Both directions use the same accepted connection; resolve all incoming operations against the local session’s export map, never the remote peer’s advertised mode.
 - Support multi-select of files and folders.
 - Provide clear visual feedback for transfers (progress, status, errors).
 
@@ -89,7 +89,7 @@ SimpleShare/
 - **Discovery**: Broadcast presence (device name, IP, listening port) every few seconds via UDP (or TCP) broadcast. Listen for broadcasts from other SimpleShare instances.
 - **Host**: Always keep a `TcpListener` open while the application is running.
 - **Connection handshake**:
-  1. Client connects to host’s TCP port.
+  1. Client connects to the host’s TCP port and negotiates TLS with AES-GCM. Never fall back to plaintext.
   2. Client sends a connection request message.
   3. Host shows an accept/reject prompt (or auto-accepts if the setting is enabled).
   4. On accept, both sides enter the dual-pane session.
@@ -130,11 +130,11 @@ dotnet test
 - Prefer writing unit tests for pure services (file path handling, message framing, etc.).
 - Exercise the handshake and raw file transfers with loopback sockets.
 
-The solution includes a package-free loopback suite run by `dotnet test`. An accepted session exposes drives accessible to each user. The wire protocol uses a length-prefixed JSON header followed by raw bytes for each file. Received files are staged beside their destination and committed without overwriting existing files. Discovery broadcasts on active IPv4 subnets and responds directly to announcements on UDP 45830. The listener prefers TCP 45831. Settings can enable router mapping for incoming internet requests. Connecting to a public IPv4 address also requests a mapping for that session.
+The solution includes a package-free loopback suite run by `dotnet test`. Inside TLS the wire protocol uses a length-prefixed JSON header followed by raw bytes for each file. Received files are staged beside their destination and committed without overwriting existing files. Discovery broadcasts on active IPv4 subnets and responds directly to announcements on UDP 45830. The listener prefers TCP 45831. Settings can enable router mapping for incoming internet requests. Connecting to a public IPv4 address also requests a mapping for that session.
 
 ## Security & Safety Notes
 
-- This is a raw TCP file-sharing tool. Treat all remote input as untrusted.
+- Peer encryption does not authenticate device identities. Treat all remote input as untrusted.
 - Sanitize and validate remote paths before writing files (prevent path traversal).
 - Consider adding optional simple authentication or a shared secret in a later iteration.
 - Auto-accept is a convenience setting — make it clearly visible and off by default.

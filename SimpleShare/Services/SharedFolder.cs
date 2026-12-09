@@ -20,12 +20,14 @@ public sealed record FileEntry(string Name, bool IsFolder, long Size, bool IsDri
 public sealed class SharedFolder
 {
     private const string PartialPrefix = ".simpleshare-part-";
+    private readonly bool checkAncestors;
     public string Root { get; }
 
-    public SharedFolder(string root)
+    public SharedFolder(string root, bool checkAncestors = false)
     {
         Root = Path.GetFullPath(root);
-        RequireNoLink(Root);
+        this.checkAncestors = checkAncestors;
+        CheckRoot();
         if (!Directory.Exists(Root)) throw new DirectoryNotFoundException($"Folder is unavailable: {Root}");
     }
 
@@ -67,9 +69,17 @@ public sealed class SharedFolder
         catch (DirectoryNotFoundException) { }
     }
 
-    private string Resolve(string path, bool allowRoot = false)
+    private void CheckRoot()
     {
         RequireNoLink(Root);
+        if (checkAncestors)
+            for (var parent = Directory.GetParent(Root); parent != null; parent = parent.Parent)
+                RequireNoLink(parent.FullName);
+    }
+
+    private string Resolve(string path, bool allowRoot = false)
+    {
+        CheckRoot();
         if (allowRoot && path == "") return Root;
         if (path is null || path.Length > 4096) throw new InvalidDataException("Invalid shared path.");
         string current = Root;

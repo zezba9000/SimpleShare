@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Channels;
@@ -19,7 +20,7 @@ public sealed class PeerSession : IAsyncDisposable
     }
 
     private readonly TcpClient client;
-    private readonly NetworkStream stream;
+    private readonly SslStream stream;
     private readonly CancellationTokenSource lifetime = new();
     private readonly CancellationToken token;
     private readonly SemaphoreSlim writer = new(1);
@@ -27,18 +28,22 @@ public sealed class PeerSession : IAsyncDisposable
     private readonly Channel<Frame> incoming = Channel.CreateBounded<Frame>(4);
     private Request? pending;
     private int disconnectRequested;
-    private readonly Lazy<DriveLocations> drives = new(DriveLocations.Discover);
+    private readonly Lazy<FileLocations> exports;
     public string PeerName { get; }
+    public string RemoteRoot { get; }
     public Task<string> Completion { get; }
     public event Action<TransferProgress>? Progress;
     public event Action? FilesChanged;
     public event Action<string>? TransferFailed;
 
-    public PeerSession(TcpClient client, string peerName)
+    internal PeerSession(TcpClient client, SslStream encryptedStream, string peerName, ShareSettings localSettings, bool remoteSharedFoldersOnly)
     {
         this.client = client;
         PeerName = peerName;
-        stream = client.GetStream();
+        stream = encryptedStream;
+        RemoteRoot = remoteSharedFoldersOnly ? FileLocations.Home : DriveLocations.Root;
+        exports = new(() => localSettings.SharedFoldersOnly
+            ? FileLocations.FromSharedFolders(localSettings.SharedFolders) : DriveLocations.Discover());
         token = lifetime.Token;
         Completion = Task.Run(RunAsync);
     }
@@ -170,24 +175,24 @@ public sealed class PeerSession : IAsyncDisposable
                 {
                     case "List":
                         FileEntry[] entries;
-                        if (request.Path == DriveLocations.Root)
+                        if (request.Path == exports.Value.RootPath)
                         {
-                            entries = drives.Value.List();
+                            entries = exports.Value.List();
                         }
                         else
                         {
-                            var (folder, path) = drives.Value.Resolve(request.Path);
+                            var (folder, path) = exports.Value.Resolve(request.Path);
                             entries = folder.List(path, token);
                         }
                         response = new("Listing", Entries: entries);
                         break;
                     case "Get":
-                        var source = drives.Value.Resolve(request.Path);
+                        var source = exports.Value.Resolve(request.Path);
                         file = source.Folder.OpenRead(source.RelativePath);
                         response = new("File", request.Path, file.Length);
                         break;
                     case "MakeFolder":
-                        var target = drives.Value.Resolve(request.Path);
+                        var target = exports.Value.Resolve(request.Path);
                         target.Folder.CreateFolder(target.RelativePath);
                         FilesChanged?.Invoke();
                         response = new("Ok");
@@ -232,7 +237,7 @@ public sealed class PeerSession : IAsyncDisposable
         Frame? error = null;
         try
         {
-            var (folder, relativePath) = destination == null ? drives.Value.Resolve(path) : (destination, path);
+            var (folder, relativePath) = destination == null ? exports.Value.Resolve(path) : (destination, path);
             file = folder.CreateFile(relativePath);
         }
         catch (Exception ex) when (IsFileError(ex)) { error = Failure(ex); }

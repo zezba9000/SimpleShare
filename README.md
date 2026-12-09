@@ -6,11 +6,13 @@ SimpleShare is a peer-to-peer file-sharing desktop app for Windows, macOS, and L
 
 1. Open the current SimpleShare build on both devices.
 2. Select the other device under **Nearby devices**, or enter its address under **Connect by IP**. The receiving device displays its address and listening port under **This device**.
-3. Accept the connection request on the receiving device. That connection lets both users browse each other’s drives and copy files in either direction until disconnect. Auto-accept is off by default.
-4. Both panes open at their device’s drive list. Each heading names the computer. Click **Open** beside a drive or folder. The address bar shows the full folder path in that computer’s native format. Copy it, or paste another folder path and press **Enter** or **Go**. Clear the bar and press **Enter** to return to the drive list.
+3. Accept the connection request on the receiving device. Both users can then browse the locations the other shares and copy files in either direction. Auto-accept is off by default.
+4. The left pane opens at your drive list. The right pane opens at the peer’s drive list or shared Home. Click **Open** beside a folder, or paste a path in the address bar and press **Enter**. Drive paths use the device’s native format; paths inside Home look like `~/Photos/2026`. Clear the address and press **Enter** to return to the top level.
 5. To download, select files or folders on the right and click **← Copy to this PC**. They go into the folder open on the left. If the left pane still shows the drive list, choose a destination when prompted. To upload, open the destination folder on the right, select local items on the left and click **Copy to remote PC →**. Copies preserve empty folders and leave existing destination files intact.
 
-Discovery uses UDP port `45830`. File transfers use TCP port `45831` by default. For incoming internet connections, enable **Allow internet connections through my router** in Settings to request UPnP or NAT-PMP forwarding and see the external address. Transfers use unencrypted TCP.
+Under **Settings → Remote access to this device**, **Full Access** (the default) exposes drives accessible to your account. Choose **Share Folders** and use **Add folder…** or **Remove selected** to set what peers can browse and write. An empty list shares nothing. Switching modes retains your list. The setting applies whether you initiate or accept the connection and does not limit your own local pane.
+
+Connection requests, paths, and file contents use TLS with AES-GCM over TCP (`45831` by default). Both devices need an updated build; there is no plaintext fallback. Encryption protects against passive interception but does not verify the other device’s identity. Local discovery still announces device names and ports over unencrypted UDP (`45830`). For incoming internet connections, enable **Allow internet connections through my router** in Settings to request UPnP or NAT-PMP forwarding and see the external address.
 
 If discovery works in only one direction, check the inbound UDP rule for the executable you actually launched and its active network profile. Windows firewall application rules are tied to the executable’s path. Use **Connect by IP** with the address shown on the other computer to connect directly.
 

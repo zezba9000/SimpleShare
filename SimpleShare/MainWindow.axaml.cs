@@ -24,12 +24,12 @@ public partial class MainWindow : Window
     private readonly Dictionary<Guid, DateTime> lastSeen = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly CancellationTokenSource lifetime = new();
-    private ShareSettings settings = new();
+    private volatile ShareSettings settings = new();
     private HostService? host;
     private DiscoveryService? discovery;
     private PeerSession? session;
     private CancellationTokenSource? connecting, mapping;
-    private Task mappingTask = Task.CompletedTask, startup = Task.CompletedTask;
+    private Task mappingTask = Task.CompletedTask, startup = Task.CompletedTask, settingsSave = Task.CompletedTask;
     private bool working, localChanged, closing, closed;
 
     public MainWindow()
@@ -56,10 +56,14 @@ public partial class MainWindow : Window
         {
             string message = "Ready to connect.";
             try { settings = await Task.Run(ShareSettings.LoadAsync); }
-            catch (Exception ex) { message = $"Could not load settings. {ex.Message}"; }
+            catch (Exception ex)
+            {
+                settings = new() { SharedFoldersOnly = true };
+                message = $"Could not load settings. No folders are shared. {ex.Message}";
+            }
             if (closing) return;
             UpdateSettings();
-            host = new HostService(ApproveAsync, ShowSessionAsync);
+            host = new HostService(ApproveAsync, ShowSessionAsync, getSettings: () => settings);
             try
             {
                 discovery = new DiscoveryService(host.Instance, host.Port,
@@ -127,9 +131,17 @@ public partial class MainWindow : Window
     {
         AutoAccept.IsChecked = settings.AutoAccept;
         InternetMode.IsChecked = settings.InternetMode;
-        AcceptSummary.Text = settings.AutoAccept
-            ? "Auto-accept is on. Connected devices can browse each other’s drives."
-            : "Accept a connection to browse and copy files in both directions.";
+        FullAccess.IsChecked = !settings.SharedFoldersOnly;
+        ShareFolders.IsChecked = settings.SharedFoldersOnly;
+        FolderOptions.IsVisible = settings.SharedFoldersOnly;
+        SharedPaths.ItemsSource = settings.SharedFolders;
+        SharedPaths.IsVisible = settings.SharedFolders.Length != 0;
+        RemoveFolder.IsEnabled = SharedPaths.SelectedItem != null;
+        AccessDescription.Text = settings.SharedFoldersOnly
+            ? "Peers see only these folders in Home. An empty list shares nothing."
+            : "Peers can browse and copy files on all drives accessible to you.";
+        AcceptSummary.Text = (settings.AutoAccept ? "Auto-accept is on. " : "Approval required. ") +
+            (settings.SharedFoldersOnly ? $"Shared folders: {settings.SharedFolders.Length}." : "Full access to this device’s drives.");
     }
 
     private void ToggleSettings(object? sender, RoutedEventArgs e)
@@ -139,10 +151,47 @@ public partial class MainWindow : Window
         SettingsButton.Content = SettingsPage.IsVisible ? "Back to devices" : "Settings";
     }
 
-    private async void SaveOptions(object? sender, RoutedEventArgs e) =>
-        await SaveSettingsAsync(settings with { AutoAccept = AutoAccept.IsChecked == true, InternetMode = InternetMode.IsChecked == true });
+    private async void SaveOptions(object? sender, RoutedEventArgs e)
+    {
+        var updated = settings with { AutoAccept = AutoAccept.IsChecked == true,
+            InternetMode = InternetMode.IsChecked == true, SharedFoldersOnly = ShareFolders.IsChecked == true };
+        if (updated != settings) await SaveSettingsAsync(updated);
+    }
 
-    private async Task SaveSettingsAsync(ShareSettings updated)
+    private void SharedPathSelected(object? sender, SelectionChangedEventArgs e) =>
+        RemoveFolder.IsEnabled = SharedPaths.SelectedItem != null;
+
+    private async void AddSharedFolder(object? sender, RoutedEventArgs e)
+    {
+        SettingsPage.IsEnabled = SettingsButton.IsEnabled = false;
+        try
+        {
+            var choices = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose a folder to share" });
+            using var folder = choices.FirstOrDefault();
+            if (session != null || closing || folder == null) return;
+            if (folder.TryGetLocalPath() is not string path) throw new IOException("Choose a local filesystem folder.");
+            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (settings.SharedFolders.Contains(path, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
+            {
+                SetStatus("That folder is already shared.");
+                return;
+            }
+            await Task.Run(() => new SharedFolder(path, checkAncestors: true));
+            if (session == null && !closing) await SaveSettingsAsync(settings with { SharedFolders = [.. settings.SharedFolders, path] });
+        }
+        catch (Exception ex) { SetStatus($"Could not add folder. {ex.Message}"); }
+        finally { SettingsPage.IsEnabled = SettingsButton.IsEnabled = true; }
+    }
+
+    private async void RemoveSharedFolder(object? sender, RoutedEventArgs e)
+    {
+        if (SharedPaths.SelectedItem is string path)
+            await SaveSettingsAsync(settings with { SharedFolders = settings.SharedFolders.Where(p => p != path).ToArray() });
+    }
+
+    private Task SaveSettingsAsync(ShareSettings updated) => settingsSave = PersistSettingsAsync(updated);
+
+    private async Task PersistSettingsAsync(ShareSettings updated)
     {
         SettingsPage.IsEnabled = SettingsButton.IsEnabled = false;
         try
@@ -191,9 +240,10 @@ public partial class MainWindow : Window
     private Task<bool> ApproveAsync(string name, string address, CancellationToken token) =>
         Dispatcher.UIThread.InvokeAsync(async () =>
         {
+            await settingsSave.WaitAsync(token);
             if (closing || token.IsCancellationRequested) return false;
             if (settings.AutoAccept) return true;
-            var dialog = new RequestDialog(name, address);
+            var dialog = new RequestDialog(name, address, settings.SharedFoldersOnly);
             using var cancel = token.Register(() => Dispatcher.UIThread.Post(() => { if (dialog.IsVisible) dialog.Close(false); }));
             return await dialog.ShowDialog<bool>(this) && !token.IsCancellationRequested;
         });
@@ -265,9 +315,9 @@ public partial class MainWindow : Window
         SettingsButton.Content = "Settings";
         TransferBar.Value = 0;
         LocalPane.SetDeviceName(Environment.MachineName);
-        RemotePane.SetDeviceName(peer.PeerName);
+        RemotePane.SetDeviceName(peer.PeerName, peer.RemoteRoot);
         LocalPane.Display(DriveLocations.Root, []);
-        RemotePane.Display(DriveLocations.Root, []);
+        RemotePane.Display(peer.RemoteRoot, []);
         void Report(TransferProgress p) => Dispatcher.UIThread.Post(() =>
         {
             if (session != peer) return;
@@ -367,7 +417,7 @@ public partial class MainWindow : Window
             SetStatus($"Open a folder and select the files or folders to copy in the {(upload ? "local" : "remote")} pane.");
             return;
         }
-        if (upload && RemotePane.CurrentPath == DriveLocations.Root)
+        if (upload && RemotePane.CurrentPath == peer.RemoteRoot)
         {
             SetStatus("Open the destination folder on the remote PC.");
             return;
@@ -408,6 +458,7 @@ public partial class MainWindow : Window
         try
         {
             await startup;
+            await settingsSave;
             if (host != null) await host.DisposeAsync();
             if (discovery != null) await discovery.DisposeAsync();
             await StopMappingAsync();

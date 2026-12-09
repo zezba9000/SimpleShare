@@ -73,6 +73,23 @@
         <TextBlock Text="Sharing settings" FontSize="28" FontWeight="SemiBold"/>
         <Border Classes="card">
           <StackPanel Spacing="8">
+            <TextBlock Text="Remote access to this device" Classes="section"/>
+            <StackPanel Orientation="Horizontal" Spacing="16">
+              <RadioButton x:Name="FullAccess" GroupName="AccessMode" Content="Full Access" Click="SaveOptions"/>
+              <RadioButton x:Name="ShareFolders" GroupName="AccessMode" Content="Share Folders" Click="SaveOptions"/>
+            </StackPanel>
+            <TextBlock x:Name="AccessDescription" Classes="muted" TextWrapping="Wrap"/>
+            <StackPanel x:Name="FolderOptions" IsVisible="False" Spacing="8">
+              <ListBox x:Name="SharedPaths" MaxHeight="180" SelectionChanged="SharedPathSelected"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Add folder…" Click="AddSharedFolder"/>
+                <Button x:Name="RemoveFolder" Content="Remove selected" IsEnabled="False" Click="RemoveSharedFolder"/>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="card">
+          <StackPanel Spacing="8">
             <TextBlock Text="Connections" Classes="section"/>
             <CheckBox x:Name="AutoAccept" Content="Auto-accept connection requests" Click="SaveOptions"/>
             <CheckBox x:Name="InternetMode" Content="Allow internet connections through my router" Click="SaveOptions"/>

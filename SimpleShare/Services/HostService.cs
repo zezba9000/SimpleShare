@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,14 +18,17 @@ public sealed class HostService : IAsyncDisposable
     private readonly CancellationTokenSource stopping = new();
     private readonly Func<string, string, CancellationToken, Task<bool>> approve;
     private readonly Func<PeerSession, Task> showSession;
+    private readonly Func<ShareSettings> getSettings;
+    private readonly EncryptedTransport transport = new();
     private readonly Task accepting;
     private int occupied;
 
     public HostService(Func<string, string, CancellationToken, Task<bool>> approve,
-        Func<PeerSession, Task> showSession, int port = DefaultPort)
+        Func<PeerSession, Task> showSession, int port = DefaultPort, Func<ShareSettings>? getSettings = null)
     {
         this.approve = approve;
         this.showSession = showSession;
+        this.getSettings = getSettings ?? (() => new ShareSettings());
         listener = CreateListener(port);
         try { listener.Start(); }
         catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse && port != 0)
@@ -72,7 +76,8 @@ public sealed class HostService : IAsyncDisposable
             {
                 client.NoDelay = true;
                 timeout.CancelAfter(TimeSpan.FromSeconds(8));
-                var stream = client.GetStream();
+                using var stream = new SslStream(client.GetStream());
+                await transport.AuthenticateServerAsync(stream, timeout.Token);
                 var hello = await Wire.ReadAsync(stream, timeout.Token, 4096);
                 if (hello.Type != Wire.Hello || !Wire.ValidName(hello.Text) || hello.Instance == Guid.Empty)
                     throw new InvalidDataException("Unrecognized connection request.");
@@ -85,39 +90,49 @@ public sealed class HostService : IAsyncDisposable
                 timeout.CancelAfter(TimeSpan.FromSeconds(45));
                 var address = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
                 if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-                if (!reserved || !await AwaitApprovalAsync(client, hello.Text, address.ToString(), timeout.Token))
+                if (!reserved || !await AwaitApprovalAsync(stream, hello.Text, address.ToString(), timeout.Token))
                 {
                     var reason = hello.Instance == Instance ? "This is your device." :
                         reserved ? "Connection declined." : "The device is busy.";
                     await Wire.WriteAsync(stream, new("Declined", Text: reason), timeout.Token);
                     return;
                 }
-                await Wire.WriteAsync(stream, new("Accepted", Text: Environment.MachineName, DeviceBrowsing: true), timeout.Token);
-                await RunSessionAsync(client, hello.Text);
+                var localSettings = SnapshotSettings();
+                await Wire.WriteAsync(stream, new("Accepted", Text: Environment.MachineName, DeviceBrowsing: true,
+                    SharedFoldersOnly: localSettings.SharedFoldersOnly), timeout.Token);
+                timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+                await RunSessionAsync(client, stream, hello.Text, localSettings, hello.SharedFoldersOnly, timeout.Token);
             }
             catch (Exception ex) { Console.WriteLine($"Incoming connection ended: {ex.Message}"); }
             finally { if (reserved) Interlocked.Exchange(ref occupied, 0); }
         }
     }
 
-    private async Task<bool> AwaitApprovalAsync(TcpClient client, string name, string address, CancellationToken token)
+    private ShareSettings SnapshotSettings()
+    {
+        var current = getSettings();
+        return current with { SharedFolders = (string[])current.SharedFolders.Clone() };
+    }
+
+    private async Task<bool> AwaitApprovalAsync(SslStream stream, string name, string address, CancellationToken token)
     {
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var approval = approve(name, address, waiting.Token);
-        // A peer waiting for approval sends no further data. Detect withdrawal while the dialog is open.
-        var withdrawn = client.Client.ReceiveAsync(new byte[1], SocketFlags.Peek, waiting.Token).AsTask();
+        var approval = approve(name, address, waiting.Token).WaitAsync(waiting.Token);
+        if (approval.IsCompleted) return await approval;
+        // No application bytes are legal until Accepted. Read TLS, not the underlying socket,
+        // so post-handshake control records do not dismiss the dialog and close_notify does.
+        Task<int> withdrawn;
         try
         {
-            if (await Task.WhenAny(approval, withdrawn) == withdrawn)
-                throw new IOException("The connection request was withdrawn.");
-            return await approval;
+            withdrawn = stream.ReadAsync(new byte[1].AsMemory(), waiting.Token).AsTask();
+            await Task.WhenAny(approval, withdrawn);
         }
-        finally
-        {
-            waiting.Cancel();
-            try { await withdrawn; } catch (Exception) when (waiting.IsCancellationRequested) { }
-            try { await approval; } catch (OperationCanceledException) when (waiting.IsCancellationRequested) { }
-        }
+        finally { waiting.Cancel(); }
+        // Join the read before handing the stream to PeerSession. EOF or an early byte wins
+        // even if approval completed at the same time.
+        try { await withdrawn; }
+        catch (OperationCanceledException) { return await approval; }
+        throw new IOException("The connection request was withdrawn.");
     }
 
     public async Task ConnectAsync(IPEndPoint endpoint, CancellationToken token)
@@ -129,22 +144,27 @@ public sealed class HostService : IAsyncDisposable
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, stopping.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             await client.ConnectAsync(endpoint.Address, endpoint.Port, timeout.Token).ConfigureAwait(false);
-            var stream = client.GetStream();
-            await Wire.WriteAsync(stream, new(Wire.Hello, Text: Environment.MachineName, Instance: Instance, DeviceBrowsing: true), timeout.Token).ConfigureAwait(false);
+            using var stream = new SslStream(client.GetStream());
+            await EncryptedTransport.AuthenticateClientAsync(stream, endpoint.Address.ToString(), timeout.Token).ConfigureAwait(false);
+            var localSettings = SnapshotSettings();
+            await Wire.WriteAsync(stream, new(Wire.Hello, Text: Environment.MachineName, Instance: Instance, DeviceBrowsing: true,
+                SharedFoldersOnly: localSettings.SharedFoldersOnly), timeout.Token).ConfigureAwait(false);
             timeout.CancelAfter(TimeSpan.FromSeconds(50));
             var response = await Wire.ReadAsync(stream, timeout.Token, 4096).ConfigureAwait(false);
             if (response.Type == "Declined") throw new IOException(response.Text);
             if (response.Type != "Accepted" || !Wire.ValidName(response.Text)) throw new IOException("Invalid connection response.");
             if (!response.DeviceBrowsing) throw new IOException($"Update SimpleShare on {response.Text} to use device browsing.");
-            await RunSessionAsync(client, response.Text).ConfigureAwait(false);
+            timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+            await RunSessionAsync(client, stream, response.Text, localSettings, response.SharedFoldersOnly, timeout.Token).ConfigureAwait(false);
         }
         finally { Interlocked.Exchange(ref occupied, 0); }
     }
 
-    private async Task RunSessionAsync(TcpClient client, string name)
+    private async Task RunSessionAsync(TcpClient client, SslStream stream, string name, ShareSettings localSettings,
+        bool remoteSharedFoldersOnly, CancellationToken token)
     {
-        using var registration = stopping.Token.Register(client.Dispose);
-        await using var session = new PeerSession(client, name);
+        using var registration = token.Register(client.Dispose);
+        await using var session = new PeerSession(client, stream, name, localSettings, remoteSharedFoldersOnly);
         await showSession(session).ConfigureAwait(false);
     }
 
@@ -152,7 +172,11 @@ public sealed class HostService : IAsyncDisposable
     {
         stopping.Cancel();
         listener.Stop();
-        await accepting.ConfigureAwait(false);
-        stopping.Dispose();
+        try { await accepting.ConfigureAwait(false); }
+        finally
+        {
+            transport.Dispose();
+            stopping.Dispose();
+        }
     }
 }
