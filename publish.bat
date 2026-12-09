@@ -13,7 +13,7 @@ goto :usage
 :publish
 for %%R in (%targets%) do (
     echo Publishing SimpleShare for %%R
-    dotnet publish "%~dp0SimpleShare\SimpleShare.csproj" -c Release -r %%R --self-contained true -o "%~dp0artifacts\publish\%%R"
+    dotnet publish "%~dp0SimpleShare\SimpleShare.csproj" -c Release -r %%R --self-contained true -p:PublishTrimmed=true -o "%~dp0artifacts\publish\%%R"
     if errorlevel 1 exit /b 1
 )
 exit /b 0

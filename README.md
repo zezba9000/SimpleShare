@@ -28,7 +28,7 @@ Run the loopback file-transfer tests with `dotnet test SimpleShare.slnx`.
 
 ## Publish a self-contained release
 
-Both scripts publish the desktop app in Release configuration and include the .NET runtime. Pass a runtime identifier to build one target, or omit it to build all seven.
+Both scripts publish the desktop app in Release configuration with a trimmed .NET runtime and no debug symbol files. Pass a runtime identifier to build one target, or omit it to build all seven.
 
 | Platform | x86 (32-bit) | x64 | ARM64 |
 | --- | --- | --- | --- |

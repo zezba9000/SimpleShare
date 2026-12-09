@@ -18,5 +18,5 @@ esac
 CDPATH= cd -- "$(dirname -- "$0")"
 for target do
     echo "Publishing SimpleShare for $target"
-    dotnet publish SimpleShare/SimpleShare.csproj -c Release -r "$target" --self-contained true -o "artifacts/publish/$target"
+    dotnet publish SimpleShare/SimpleShare.csproj -c Release -r "$target" --self-contained true -p:PublishTrimmed=true -o "artifacts/publish/$target"
 done
