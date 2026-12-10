@@ -4,7 +4,7 @@ SimpleShare is a peer-to-peer file-sharing desktop app for Windows, macOS, and L
 
 ## Share files
 
-1. Open the current SimpleShare build on both devices.
+1. Open the same SimpleShare version on both devices (check the title bar). Connections are blocked if the versions differ or either device is too old to report its version.
 2. Select the other device under **Nearby devices**, or enter its address under **Connect by IP**. The receiving device displays its address and listening port under **This device**.
 3. Accept the connection request on the receiving device. Both users can then browse the locations the other shares and copy files in either direction. Auto-accept is off by default.
 4. The left pane opens at your drive list. The right pane opens at the peer’s drive list or shared Home. Click **Open** beside a folder, or paste a path in the address bar and press **Enter**. Drive paths use the device’s native format; paths inside Home look like `~/Photos/2026`. Clear the address and press **Enter** to return to the top level.

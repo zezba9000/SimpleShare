@@ -36,7 +36,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Title += $" v{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
+        Title += $" v{AppVersion.Current}";
         UpdateButton.Attach(this, Updates, "Restarting SimpleShare closes the active sharing session and interrupts any file transfers. Finish copying files before installing.");
         Devices.ItemsSource = devices;
         DeviceName.Text = Environment.MachineName;

@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -10,7 +11,8 @@ namespace SimpleShare.Services;
 // Each control frame is a big-endian 32-bit length and a UTF-8 JSON header.
 // Put and File frames are followed immediately by exactly Length raw bytes.
 internal sealed record Frame(string Type, string Path = "", long Length = 0, string Text = "",
-    FileEntry[]? Entries = null, Guid Instance = default, bool DeviceBrowsing = false, bool SharedFoldersOnly = false);
+    FileEntry[]? Entries = null, Guid Instance = default, bool DeviceBrowsing = false, bool SharedFoldersOnly = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AppVersion = null);
 
 internal static class Wire
 {

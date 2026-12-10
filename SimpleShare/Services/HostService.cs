@@ -81,6 +81,11 @@ public sealed class HostService : IAsyncDisposable
                 var hello = await Wire.ReadAsync(stream, timeout.Token, 4096);
                 if (hello.Type != Wire.Hello || !Wire.ValidName(hello.Text) || hello.Instance == Guid.Empty)
                     throw new InvalidDataException("Unrecognized connection request.");
+                if (hello.AppVersion != AppVersion.Current)
+                {
+                    await Wire.WriteAsync(stream, new("Declined", Text: AppVersion.Mismatch(hello.AppVersion, AppVersion.Current)), timeout.Token);
+                    return;
+                }
                 if (!hello.DeviceBrowsing)
                 {
                     await Wire.WriteAsync(stream, new("Declined", Text: "Update SimpleShare on both devices to use device browsing."), timeout.Token);
@@ -99,7 +104,7 @@ public sealed class HostService : IAsyncDisposable
                 }
                 var localSettings = SnapshotSettings();
                 await Wire.WriteAsync(stream, new("Accepted", Text: Environment.MachineName, DeviceBrowsing: true,
-                    SharedFoldersOnly: localSettings.SharedFoldersOnly), timeout.Token);
+                    SharedFoldersOnly: localSettings.SharedFoldersOnly, AppVersion: AppVersion.Current), timeout.Token);
                 timeout.CancelAfter(Timeout.InfiniteTimeSpan);
                 await RunSessionAsync(client, stream, hello.Text, localSettings, hello.SharedFoldersOnly, timeout.Token);
             }
@@ -148,11 +153,12 @@ public sealed class HostService : IAsyncDisposable
             await EncryptedTransport.AuthenticateClientAsync(stream, endpoint.Address.ToString(), timeout.Token).ConfigureAwait(false);
             var localSettings = SnapshotSettings();
             await Wire.WriteAsync(stream, new(Wire.Hello, Text: Environment.MachineName, Instance: Instance, DeviceBrowsing: true,
-                SharedFoldersOnly: localSettings.SharedFoldersOnly), timeout.Token).ConfigureAwait(false);
+                SharedFoldersOnly: localSettings.SharedFoldersOnly, AppVersion: AppVersion.Current), timeout.Token).ConfigureAwait(false);
             timeout.CancelAfter(TimeSpan.FromSeconds(50));
             var response = await Wire.ReadAsync(stream, timeout.Token, 4096).ConfigureAwait(false);
             if (response.Type == "Declined") throw new IOException(response.Text);
             if (response.Type != "Accepted" || !Wire.ValidName(response.Text)) throw new IOException("Invalid connection response.");
+            if (response.AppVersion != AppVersion.Current) throw new IOException(AppVersion.Mismatch(AppVersion.Current, response.AppVersion));
             if (!response.DeviceBrowsing) throw new IOException($"Update SimpleShare on {response.Text} to use device browsing.");
             timeout.CancelAfter(Timeout.InfiniteTimeSpan);
             await RunSessionAsync(client, stream, response.Text, localSettings, response.SharedFoldersOnly, timeout.Token).ConfigureAwait(false);

@@ -90,9 +90,9 @@ SimpleShare/
 - **Host**: Always keep a `TcpListener` open while the application is running.
 - **Connection handshake**:
   1. Client connects to the host’s TCP port and negotiates TLS with AES-GCM. Never fall back to plaintext.
-  2. Client sends a connection request message.
+  2. Client sends its app release (`MAJOR.MINOR.PATCH`) in the connection request. The host rejects a missing or different release before approval, including auto-accept.
   3. Host shows an accept/reject prompt (or auto-accepts if the setting is enabled).
-  4. On accept, both sides enter the dual-pane session.
+  4. On accept, the host includes its own release. The client must verify an exact match before entering the dual-pane session.
 - **File transfer**:
   - Send each file separately over the same TCP stream.
   - Recommended simple framing (implement something robust):
