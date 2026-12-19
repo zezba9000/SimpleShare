@@ -10,6 +10,11 @@ try
 {
     var left = new SharedFolder(root.CreateSubdirectory("left").FullName);
     var right = new SharedFolder(root.CreateSubdirectory("right").FullName);
+    FileEntry[] listing = [new("Photos", true, 0), new("my-photo.JPG", false, 12), new("notes.txt", false, 5)];
+    Check(FileEntry.Filter(listing, " PHOTO ").SequenceEqual(listing[..2]), "Search matches files and folders in listing order");
+    Check(FileEntry.Filter(listing, ".jpg").Single() == listing[1], "Search by extension ignores case");
+    Check(FileEntry.Filter(listing, "missing").Length == 0 && FileEntry.Filter(listing, "").Length == 3,
+        "Clearing a search restores the entire listing");
     var local = new SharedFolder(root.CreateSubdirectory("local operations").FullName);
     local.CreateNewFolder("", "New folder");
     local.CreateNewFolder("", "destination");

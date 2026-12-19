@@ -24,12 +24,14 @@ public partial class FilePane : UserControl
 
     private bool isLocal;
     private bool remoteWindows;
+    private FileEntry[] allEntries = [];
     private string root = DriveLocations.Root;
 
     public FilePane()
     {
         InitializeComponent();
         Files.SelectionChanged += (_, _) => UpdateCount();
+        Search.TextChanging += (_, _) => ApplyFilter();
     }
 
     public void Configure(bool local)
@@ -37,19 +39,19 @@ public partial class FilePane : UserControl
         isLocal = local;
         Heading.Text = local ? "Local files" : "Remote files";
         Browse.IsVisible = local;
-        Empty.Text = local ? "This folder is empty. Browse to a folder containing files." : "This folder is empty.";
+        Search.PlaceholderText = local ? "Search local files and folders…" : "Search remote files and folders…";
     }
 
     public void SetDeviceName(string name, string rootPath = DriveLocations.Root)
     {
         root = rootPath;
+        Search.Clear();
         Heading.Text = $"{(isLocal ? "Local" : "Remote")} · {name}";
         Location.PlaceholderText = isLocal ? "This device" : name;
     }
 
     public void Display(string path, FileEntry[] entries)
     {
-        var selection = path == CurrentPath ? Selected.ToHashSet() : [];
         var pathChanged = path != CurrentPath;
         CurrentPath = path;
         if (!isLocal && path == DriveLocations.Root && entries.Length != 0)
@@ -58,11 +60,33 @@ public partial class FilePane : UserControl
         ToolTip.SetTip(Location, path == FileLocations.Home ? "Home · shared folders" :
             path == DriveLocations.Root ? "Paste a folder path and press Enter" : DisplayPath(path));
         Up.IsEnabled = ParentPath() != null;
-        Files.ItemsSource = entries;
-        foreach (var entry in entries)
+        allEntries = entries;
+        if (pathChanged)
+        {
+            Files.SelectedItems?.Clear();
+            Search.Clear();
+        }
+        ApplyFilter();
+    }
+
+    private void SearchKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        Search.Clear();
+        e.Handled = true;
+    }
+
+    private void ApplyFilter()
+    {
+        var visible = FileEntry.Filter(allEntries, Search.Text);
+        var selection = Selected.ToHashSet();
+        Files.SelectedItems?.Clear();
+        Files.ItemsSource = visible;
+        foreach (var entry in visible)
             if (selection.Contains(entry)) Files.SelectedItems?.Add(entry);
-        Empty.IsVisible = entries.Length == 0;
-        if (!isLocal) Empty.Text = path == FileLocations.Home ? "This device has not shared any folders." : "This folder is empty.";
+        Empty.IsVisible = visible.Length == 0;
+        Empty.Text = allEntries.Length > 0 ? "No matching files or folders." :
+            CurrentPath == FileLocations.Home ? "This device has not shared any folders." : "This folder is empty.";
         UpdateCount();
     }
 
@@ -74,7 +98,9 @@ public partial class FilePane : UserControl
         Paste.Content = cutItems.Count == 0 ? "Paste" : $"Paste ({cutItems.Count})";
         var count = Files.ItemCount;
         var selected = Files.SelectedItems?.Count ?? 0;
-        Count.Text = (count == 1 ? "1 item" : $"{count:N0} items") + (selected > 0 ? $" · {selected:N0} selected" : "");
+        var summary = count < allEntries.Length ? $"{count:N0} of {allEntries.Length:N0} items" :
+            count == 1 ? "1 item" : $"{count:N0} items";
+        Count.Text = summary + (selected > 0 ? $" · {selected:N0} selected" : "");
     }
 
     private string DisplayPath(string path)

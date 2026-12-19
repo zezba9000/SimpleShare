@@ -9,6 +9,14 @@ namespace SimpleShare.Services;
 public sealed record FileEntry(string Name, bool IsFolder, long Size, bool IsDrive = false)
 {
     public string DisplayName => IsDrive ? DriveLocations.Label(Name) : Name;
+
+    public static FileEntry[] Filter(FileEntry[] entries, string? search)
+    {
+        var query = search?.Trim();
+        return string.IsNullOrEmpty(query) ? entries :
+            entries.Where(entry => entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
     public string Detail => IsDrive ? "Drive" : IsFolder ? "Folder" : Size switch
     {
         < 1024 => $"{Size:N0} B",
