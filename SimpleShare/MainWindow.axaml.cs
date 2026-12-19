@@ -29,6 +29,8 @@ public partial class MainWindow : Window
     private HostService? host;
     private DiscoveryService? discovery;
     private PeerSession? session;
+    private readonly Queue<FileEntry> cutItems = new();
+    private string cutDirectory = "";
     private CancellationTokenSource? connecting, mapping;
     private Task mappingTask = Task.CompletedTask, startup = Task.CompletedTask, settingsSave = Task.CompletedTask;
     private bool working, localChanged, closing, closed;
@@ -47,6 +49,9 @@ public partial class MainWindow : Window
         RemotePane.NavigationError += SetStatus;
         LocalPane.Navigate += path => Navigate(LocalPane, path);
         RemotePane.Navigate += path => Navigate(RemotePane, path);
+        RemotePane.CutRequested += CutRemote;
+        RemotePane.PasteRequested += () => ManageRemote(move: true);
+        RemotePane.DeleteRequested += () => ManageRemote(move: false);
         timer.Tick += Tick;
         Opened += (_, _) => startup = StartAsync();
         Closing += OnClosing;
@@ -141,8 +146,8 @@ public partial class MainWindow : Window
         SharedPaths.IsVisible = settings.SharedFolders.Length != 0;
         RemoveFolder.IsEnabled = SharedPaths.SelectedItem != null;
         AccessDescription.Text = settings.SharedFoldersOnly
-            ? "Peers see only these folders in Home. An empty list shares nothing."
-            : "Peers can browse and copy files on all drives accessible to you.";
+            ? "Peers can copy, move and permanently delete items inside these folders. An empty list shares nothing."
+            : "Peers can copy, move and permanently delete items on all drives accessible to you.";
         AcceptSummary.Text = (settings.AutoAccept ? "Auto-accept is on. " : "Approval required. ") +
             (settings.SharedFoldersOnly ? $"Shared folders: {settings.SharedFolders.Length}." : "Full access to this device’s drives.");
     }
@@ -344,6 +349,7 @@ public partial class MainWindow : Window
             peer.FilesChanged -= Changed;
             peer.TransferFailed -= Failed;
             session = null;
+            ClearCut();
             localChanged = working = false;
             Browser.IsVisible = false;
             Lobby.IsVisible = SettingsButton.IsVisible = true;
@@ -408,6 +414,73 @@ public partial class MainWindow : Window
     {
         if (session is { } peer) await WorkAsync(peer, () => RefreshBothAsync(peer));
     }
+    private void ClearCut()
+    {
+        cutItems.Clear();
+        cutDirectory = "";
+        RemotePane.SetCutCount(0);
+    }
+
+    private void CutRemote()
+    {
+        if (working || session is not { } peer || RemotePane.CurrentPath == peer.RemoteRoot) return;
+        ClearCut();
+        cutDirectory = RemotePane.CurrentPath;
+        foreach (var entry in RemotePane.Selected) cutItems.Enqueue(entry);
+        RemotePane.SetCutCount(cutItems.Count);
+        SetStatus($"Cut {cutItems.Count} remote item(s). Open another remote folder and choose Paste.");
+    }
+
+    private async void ManageRemote(bool move)
+    {
+        if (working || session is not { } peer) return;
+        var directory = RemotePane.CurrentPath;
+        var items = move ? cutItems.ToArray() : RemotePane.Selected;
+        if (directory == peer.RemoteRoot || items.Length == 0) return;
+        if (move && directory == cutDirectory)
+        {
+            SetStatus("Choose a different remote folder to paste into.");
+            return;
+        }
+        await WorkAsync(peer, async () =>
+        {
+            if (!move)
+            {
+                var selection = items.Length == 1 ? $"“{items[0].Name}”" : $"{items.Length} selected items";
+                var dialog = new RequestDialog($"Permanently delete {selection} on {peer.PeerName}? This includes all folder contents and cannot be undone.");
+                if (!await dialog.ShowDialog<bool>(this) || session != peer) return;
+                ClearCut();
+            }
+            int completed = 0;
+            try
+            {
+                foreach (var entry in items)
+                {
+                    SetStatus($"{(move ? "Moving" : "Deleting")} {completed + 1} of {items.Length} · {entry.Name}");
+                    if (move)
+                    {
+                        await peer.MoveRemoteAsync(cutDirectory, entry, directory);
+                        if (session != peer) return;
+                        cutItems.Dequeue();
+                        RemotePane.SetCutCount(cutItems.Count);
+                    }
+                    else await peer.DeleteRemoteAsync(directory, entry);
+                    if (session != peer) return;
+                    completed++;
+                }
+                SetStatus($"{(move ? "Moved" : "Deleted")} {completed} remote {(completed == 1 ? "item" : "items")}.");
+            }
+            catch (IOException ex)
+            {
+                if (session == peer) SetStatus($"Completed {completed} of {items.Length}. {ex.Message}");
+            }
+            finally
+            {
+                if (session == peer) await LoadPaneAsync(peer, RemotePane, directory);
+            }
+        });
+    }
+
     private void SendSelection(object? sender, RoutedEventArgs e) => CopySelection(true);
     private void ReceiveSelection(object? sender, RoutedEventArgs e) => CopySelection(false);
     private async void CopySelection(bool upload)

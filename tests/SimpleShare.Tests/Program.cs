@@ -74,6 +74,16 @@ try
     Check(File.ReadAllBytes(Path.Combine(right.Root, "photos", "image.bin")).SequenceEqual(payload), "Sent bytes");
     Check(File.ReadAllBytes(Path.Combine(left.Root, "notes.bin")).SequenceEqual(other), "Simultaneous upload");
     Check(Directory.Exists(Path.Combine(right.Root, "photos", "empty")), "Empty subfolder");
+    var scratch = root.CreateSubdirectory("left/scratch");
+    var scratchFile = new FileEntry("move.txt", false, 0);
+    await File.WriteAllTextAsync(Path.Combine(left.Root, scratchFile.Name), "move me", token);
+    await b.MoveRemoteAsync(leftPath, scratchFile, leftPath + "/scratch");
+    Check(File.ReadAllText(Path.Combine(scratch.FullName, scratchFile.Name)) == "move me" &&
+        !File.Exists(Path.Combine(left.Root, scratchFile.Name)), "Reverse-direction remote move on a drive");
+    await b.DeleteRemoteAsync(leftPath + "/scratch", scratchFile);
+    Check(!scratch.EnumerateFileSystemInfos().Any(), "Remote file deletion");
+    await b.DeleteRemoteAsync(leftPath, new("scratch", true, 0));
+    await MustFail(() => b.DeleteRemoteAsync(DriveLocations.Root, deviceListings[1][0]), typeof(IOException));
     Check(new FileInfo(Path.Combine(right.Root, "empty.txt")).Length == 0, "Zero-byte file");
 
     await MustFail(() => a.CopyAsync(true, left.Root, rightPath, [new("empty.txt", false, 0)]), typeof(IOException), "Already exists");
@@ -137,15 +147,47 @@ try
     await MustFail(() => reconnected.CopyAsync(true, left.Root, FileLocations.Home, [new("photos", true, 0)]), typeof(IOException));
     Check(!File.Exists(Path.Combine(right.Root, "unshared-destination.txt")) && (await reconnected.ListRemoteAsync(secondShare)).Length == 2,
         "Declined writes leave disk and session intact");
+    var photos = new FileEntry("photos", true, 0);
+    var emptyFile = new FileEntry("empty.txt", false, 0);
+    await MustFail(() => reconnected.DeleteRemoteAsync(FileLocations.Home, shares[0]), typeof(IOException));
+    await MustFail(() => reconnected.MoveRemoteAsync(FileLocations.Home, shares[0], secondShare), typeof(IOException));
+    await MustFail(() => reconnected.DeleteRemoteAsync(leftPath, photos), typeof(IOException));
+    await MustFail(() => reconnected.DeleteRemoteAsync(firstShare + "/../left", photos), typeof(IOException));
+    await MustFail(() => reconnected.DeleteRemoteAsync(secondShare, photos with { IsFolder = false }), typeof(IOException));
+    await MustFail(() => reconnected.MoveRemoteAsync(secondShare, photos, leftPath), typeof(IOException));
+    await MustFail(() => reconnected.MoveRemoteAsync(secondShare, photos, firstShare + "/../left"), typeof(IOException));
+    await MustFail(() => reconnected.MoveRemoteAsync(secondShare, photos, secondShare + "/photos"), typeof(IOException));
+    await MustFail(() => reconnected.MoveRemoteAsync(secondShare, photos, firstShare), typeof(IOException), "already exists");
+    await MustFail(() => reconnected.MoveRemoteAsync(secondShare, emptyFile, firstShare), typeof(IOException), "already exists");
+    right.CreateFolder("destination");
+    foreach (var entry in new[] { photos, emptyFile })
+        await reconnected.MoveRemoteAsync(secondShare, entry, firstShare + "/destination");
+    Check((await reconnected.ListRemoteAsync(secondShare)).Length == 0 &&
+        File.ReadAllBytes(Path.Combine(right.Root, "destination", "photos", "image.bin")).SequenceEqual(payload) &&
+        Directory.Exists(Path.Combine(right.Root, "destination", "photos", "empty")), "Move across exports preserves folder contents");
+    await reconnected.DeleteRemoteAsync(firstShare, new("destination", true, 0));
+    Check(!Directory.Exists(Path.Combine(right.Root, "destination")) &&
+        (await reconnected.ListRemoteAsync(firstShare)).Any(e => e.Name == "photos"), "Recursive deletion leaves siblings and session intact");
     await reconnected.DisposeAsync();
     await again.WaitAsync(token);
 
     clientSettings = hostSettings with { SharedFolders = [] };
-    hostSettings = saved with { SharedFolders = [NativeAddress(right.Root)] };
+    hostSettings = saved with { SharedFolders = [NativeAddress(right.Root), NativeAddress(Path.Combine(right.Root, "photos", "empty"))] };
     var third = client.ConnectAsync(endpoint, token);
     var reduced = await outgoing.Reader.ReadAsync(token);
     var empty = await incoming.Reader.ReadAsync(token);
-    Check((await reduced.ListRemoteAsync(reduced.RemoteRoot)).Length == 1, "Removed shares disappear on reconnect");
+    Check((await reduced.ListRemoteAsync(reduced.RemoteRoot)).Length == 2, "Updated shares appear on reconnect");
+    await MustFail(() => reduced.DeleteRemoteAsync(firstShare, photos), typeof(IOException), "shared folder root");
+    await MustFail(() => reduced.MoveRemoteAsync(firstShare + "/photos", new("empty", true, 0), firstShare),
+        typeof(IOException), "shared folder root");
+    Check(Directory.Exists(Path.Combine(right.Root, "photos", "empty")), "Overlapping exports protect nested roots");
+    if (Directory.Exists(linked))
+    {
+        Directory.CreateSymbolicLink(Path.Combine(right.Root, "shortcut"), left.Root);
+        await MustFail(() => reduced.DeleteRemoteAsync(firstShare + "/shortcut", emptyFile), typeof(IOException), "Linked");
+        await MustFail(() => reduced.MoveRemoteAsync(firstShare, emptyFile, firstShare + "/shortcut"), typeof(IOException), "Linked");
+        Check(File.Exists(Path.Combine(left.Root, "empty.txt")), "Linked destinations remain untouched");
+    }
     await MustFail(() => reduced.ListRemoteAsync(secondShare), typeof(IOException));
     Check(empty.RemoteRoot == FileLocations.Home && (await empty.ListRemoteAsync(empty.RemoteRoot)).Length == 0,
         "An outgoing connection can expose an empty Home");

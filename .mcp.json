@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "passenger": {
+      "command": "C:\\Users\\zezba\\AppData\\Local\\PassengerIDE\\current\\Passenger.exe",
+      "args": ["--mcp-attach"]
+    }
+  }
+}

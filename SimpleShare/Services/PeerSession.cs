@@ -63,6 +63,13 @@ public sealed class PeerSession : IAsyncDisposable
         return reply.Entries;
     }
 
+    public Task DeleteRemoteAsync(string directory, FileEntry entry) =>
+        RequestAsync(new(entry.IsFolder ? "DeleteFolder" : "DeleteFile", SharedFolder.Child(directory, entry.Name)), "Ok");
+
+    public Task MoveRemoteAsync(string directory, FileEntry entry, string destination) =>
+        RequestAsync(new(entry.IsFolder ? "MoveFolder" : "MoveFile", SharedFolder.Child(directory, entry.Name),
+            Text: destination), "Ok");
+
     // Called on a worker because enumerating a folder and opening files can block.
     public Task CopyAsync(bool upload, string localDirectory, string remoteDirectory, IReadOnlyList<FileEntry> selection) =>
         Task.Run(async () =>
@@ -147,6 +154,7 @@ public sealed class PeerSession : IAsyncDisposable
                     frame = error ?? new Frame("Ok");
                     break;
                 case "Get": case "List": case "MakeFolder":
+                case "DeleteFile": case "DeleteFolder": case "MoveFile": case "MoveFolder":
                     break;
                 case "Listing": case "File": case "Ok": case "Error":
                     var request = Volatile.Read(ref pending);
@@ -190,6 +198,17 @@ public sealed class PeerSession : IAsyncDisposable
                         var source = exports.Value.Resolve(request.Path);
                         file = source.Folder.OpenRead(source.RelativePath);
                         response = new("File", request.Path, file.Length);
+                        break;
+                    case "DeleteFile": case "DeleteFolder":
+                        var item = exports.Value.ResolveSource(request.Path, request.Type == "DeleteFolder");
+                        try { item.Folder.Delete(item.RelativePath, request.Type == "DeleteFolder", token); }
+                        finally { FilesChanged?.Invoke(); }
+                        response = new("Ok");
+                        break;
+                    case "MoveFile": case "MoveFolder":
+                        exports.Value.Move(request.Path, request.Text, request.Type == "MoveFolder");
+                        FilesChanged?.Invoke();
+                        response = new("Ok");
                         break;
                     case "MakeFolder":
                         var target = exports.Value.Resolve(request.Path);

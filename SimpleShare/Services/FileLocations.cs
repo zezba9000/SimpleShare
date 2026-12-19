@@ -52,6 +52,33 @@ public sealed class FileLocations
         return (new SharedFolder(location, checkAncestors: RootPath == Home), parts.Length == 2 ? parts[1] : "");
     }
 
+    internal (SharedFolder Folder, string RelativePath) ResolveSource(string path, bool folder)
+    {
+        var source = Resolve(path);
+        if (source.RelativePath.Length == 0) throw new IOException("Cannot modify a drive or shared folder root.");
+        if (folder && RootPath == Home)
+        {
+            // A second shared folder may also be reachable through this share.
+            var fullPath = source.Folder.ResolveItem(source.RelativePath, true);
+            var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            if (roots.Values.Any(root => root.Equals(fullPath, comparison) ||
+                root.StartsWith(fullPath + Path.DirectorySeparatorChar, comparison)))
+                throw new IOException("Cannot modify a folder that is or contains a shared folder root.");
+        }
+        return source;
+    }
+
+    internal void Move(string path, string destination, bool folder)
+    {
+        var source = ResolveSource(path, folder);
+        var target = Resolve(destination);
+        var from = source.Folder.ResolveItem(source.RelativePath, folder);
+        var to = target.Folder.MoveTarget(target.RelativePath, Path.GetFileName(from));
+        if (Path.Exists(to)) throw new IOException($"Already exists: {Path.GetFileName(from)}");
+        if (folder) Directory.Move(from, to);
+        else File.Move(from, to);
+    }
+
     public static string FromHomeAddress(string address)
     {
         if (address == "~") return Home;

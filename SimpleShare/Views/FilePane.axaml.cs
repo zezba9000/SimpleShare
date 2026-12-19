@@ -13,6 +13,8 @@ public partial class FilePane : UserControl
     public event Action<string>? Navigate;
     public event Action? BrowseRequested;
     public event Action<string>? NavigationError;
+    public event Action? CutRequested, PasteRequested, DeleteRequested;
+    private int cutCount;
     public string CurrentPath { get; private set; } = DriveLocations.Root;
     public FileEntry[] Selected => Files.SelectedItems?.OfType<FileEntry>().ToArray() ?? [];
 
@@ -31,6 +33,7 @@ public partial class FilePane : UserControl
         isLocal = local;
         Heading.Text = local ? "Local files" : "Remote files";
         Browse.IsVisible = local;
+        RemoteActions.IsVisible = !local;
         Empty.Text = local ? "This folder is empty. Browse to a folder containing files." : "This folder is empty.";
     }
 
@@ -62,6 +65,8 @@ public partial class FilePane : UserControl
 
     private void UpdateCount()
     {
+        Cut.IsEnabled = Delete.IsEnabled = CurrentPath != root && Files.SelectedItem != null;
+        Paste.IsEnabled = CurrentPath != root && cutCount > 0;
         var count = Files.ItemCount;
         var selected = Files.SelectedItems?.Count ?? 0;
         Count.Text = (count == 1 ? "1 item" : $"{count:N0} items") + (selected > 0 ? $" · {selected:N0} selected" : "");
@@ -142,8 +147,29 @@ public partial class FilePane : UserControl
         if (e.Source is Control { DataContext: FileEntry { IsFolder: true } folder })
             EnterFolder(folder);
     }
+    public void SetCutCount(int count)
+    {
+        cutCount = count;
+        Paste.Content = count == 0 ? "Paste" : $"Paste ({count})";
+        UpdateCount();
+    }
+
+    private void CutClick(object? sender, RoutedEventArgs e) => CutRequested?.Invoke();
+    private void PasteClick(object? sender, RoutedEventArgs e) => PasteRequested?.Invoke();
+    private void DeleteClick(object? sender, RoutedEventArgs e) => DeleteRequested?.Invoke();
+
     private void OnKey(object? sender, KeyEventArgs e)
     {
+        if (!isLocal && e.Key != Key.Enter)
+        {
+            var shortcut = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && Delete.IsEnabled) DeleteRequested?.Invoke();
+            else if (e.Key == Key.X && e.KeyModifiers == shortcut && Cut.IsEnabled) CutRequested?.Invoke();
+            else if (e.Key == Key.V && e.KeyModifiers == shortcut && Paste.IsEnabled) PasteRequested?.Invoke();
+            else return;
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Enter && Files.SelectedItem is FileEntry { IsFolder: true } folder)
         {
             e.Handled = true;

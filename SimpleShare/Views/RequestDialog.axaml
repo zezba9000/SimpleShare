@@ -5,7 +5,7 @@
     <TextBlock x:Name="Heading" Text="Connection request" FontWeight="SemiBold" FontSize="22"/>
     <TextBlock x:Name="Description" TextWrapping="Wrap"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-      <Button Content="Decline" Click="Decline"/><Button x:Name="Allow" Content="Accept" Click="Accept"/>
+      <Button x:Name="CancelButton" Content="Decline" Click="Decline" IsCancel="True"/><Button x:Name="Allow" Content="Accept" Click="Accept"/>
     </StackPanel>
   </StackPanel>
 </Window>

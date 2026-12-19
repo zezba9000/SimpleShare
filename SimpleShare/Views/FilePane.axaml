@@ -23,7 +23,14 @@
       </ListBox>
       <TextBlock Grid.Row="2" x:Name="Empty" IsHitTestVisible="False" HorizontalAlignment="Center" Margin="12" TextWrapping="Wrap" TextAlignment="Center"
                  VerticalAlignment="Center" Classes="muted" Text="This folder is empty."/>
-      <TextBlock Grid.Row="3" x:Name="Count" Classes="muted" Margin="16,9"/>
+      <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="12,7">
+        <TextBlock x:Name="Count" Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <StackPanel x:Name="RemoteActions" Grid.Column="1" Orientation="Horizontal" Spacing="5" IsVisible="False">
+          <Button x:Name="Cut" Content="Cut" Click="CutClick" Padding="9,4"/>
+          <Button x:Name="Paste" Content="Paste" Click="PasteClick" Padding="9,4"/>
+          <Button x:Name="Delete" Content="Delete…" Click="DeleteClick" Padding="9,4" Foreground="#B42318"/>
+        </StackPanel>
+      </Grid>
     </Grid>
   </Border>
 </UserControl>

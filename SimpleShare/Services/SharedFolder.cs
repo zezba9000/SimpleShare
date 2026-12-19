@@ -109,6 +109,33 @@ public sealed class SharedFolder
 
     public void CreateFolder(string path) => Directory.CreateDirectory(Resolve(path));
 
+    internal string ResolveItem(string path, bool folder)
+    {
+        var item = Resolve(path);
+        if (File.GetAttributes(item).HasFlag(FileAttributes.Directory) != folder)
+            throw new IOException("The selected item changed. Refresh the folder and try again.");
+        return item;
+    }
+
+    internal string MoveTarget(string directory, string name) => Resolve(Child(directory, name));
+
+    internal void Delete(string path, bool folder, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var item = ResolveItem(path, folder);
+        if (!folder)
+        {
+            File.Delete(item);
+            return;
+        }
+
+        // Never follow links or silently remove entries hidden from the file browser.
+        foreach (var child in new DirectoryInfo(item).EnumerateFileSystemInfos())
+            Delete(Child(path, child.Name), child is DirectoryInfo, token);
+        token.ThrowIfCancellationRequested();
+        Directory.Delete(Resolve(path));
+    }
+
     public FileStream OpenRead(string path) =>
         new(Resolve(path), FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
 
