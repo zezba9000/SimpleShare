@@ -134,6 +134,15 @@ public sealed class SharedFolder
         return item;
     }
 
+    public void Rename(string path, bool folder, string newName)
+    {
+        var from = ResolveItem(path, folder);
+        var to = Resolve(Child(Parent(path), newName));
+        if (from == to) return;
+        if (folder) Directory.Move(from, to);
+        else File.Move(from, to);
+    }
+
     public void MoveTo(string path, bool folder, SharedFolder destination, string directory = "")
     {
         var from = ResolveItem(path, folder);

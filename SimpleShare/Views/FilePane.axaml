@@ -29,6 +29,7 @@
         <TextBlock x:Name="Count" Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         <WrapPanel Orientation="Horizontal">
           <Button x:Name="NewFolder" Content="New Folder…" Click="NewFolderClick" Padding="9,4" Margin="0,0,5,0"/>
+          <Button x:Name="Rename" Content="Rename…" Click="RenameClick" Padding="9,4" Margin="0,0,5,0" ToolTip.Tip="Rename (F2)"/>
           <Button x:Name="Cut" Content="Cut" Click="CutClick" Padding="9,4"/>
           <Button x:Name="Paste" Content="Paste" Click="PasteClick" Padding="9,4" Margin="5,0"/>
           <Button x:Name="Delete" Content="Delete…" Click="DeleteClick" Padding="9,4" Foreground="#B42318"/>

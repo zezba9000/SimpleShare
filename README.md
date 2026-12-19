@@ -12,6 +12,8 @@ SimpleShare is a peer-to-peer file-sharing desktop app for Windows, macOS, and L
 
 In either pane, open a drive or folder and choose **New Folder…** (Ctrl+Shift+N) to enter a folder name. To move files or folders, select them, choose **Cut**, open another folder in the same pane and choose **Paste**. Use Ctrl+X and Ctrl+V when the file list has focus. On macOS use Command instead of Ctrl. Each pane keeps its own pending cut. Originals stay in place until you paste. Moves stop at the first error and never overwrite an existing item. Folders must stay on the same filesystem. Disconnecting clears pending cuts.
 
+Select one file or folder in either pane and choose **Rename…** or press F2. The dialog selects the name before the file extension. Renaming never overwrites another item.
+
 **Delete…** (or the Delete key) asks for confirmation and permanently removes selected items on that pane’s device, including folder contents. There is no undo. If a deletion fails partway through, some contents may already be gone.
 
 Under **Settings → Remote access to this device**, **Full Access** (the default) exposes drives accessible to your account. Choose **Share Folders** and use **Add folder…** or **Remove selected** to limit what peers can browse, copy, move and delete. Auto-accepted connections have these same permissions. An empty list shares nothing. Switching modes retains your list. The setting applies whether you initiate or accept the connection and does not limit your own local pane.

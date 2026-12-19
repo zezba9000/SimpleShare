@@ -21,6 +21,13 @@ try
     await MustFail(() => Task.Run(() => local.CreateNewFolder("", "New folder")), typeof(IOException), "Already exists");
     await MustFail(() => Task.Run(() => local.CreateNewFolder("", "../outside")), typeof(InvalidDataException));
     await File.WriteAllTextAsync(Path.Combine(local.Root, "example.txt"), "local");
+    local.Rename("example.txt", false, "renamed.txt");
+    local.Rename("New folder", true, "renamed folder");
+    Check(File.ReadAllText(Path.Combine(local.Root, "renamed.txt")) == "local" &&
+        Directory.Exists(Path.Combine(local.Root, "renamed folder")), "Local file and folder rename");
+    await MustFail(() => Task.Run(() => local.Rename("renamed.txt", false, "../outside")), typeof(InvalidDataException));
+    local.Rename("renamed.txt", false, "example.txt");
+    local.Rename("renamed folder", true, "New folder");
     local.MoveTo("example.txt", false, new SharedFolder(Path.Combine(local.Root, "New folder")));
     local.MoveTo("New folder", true, new SharedFolder(Path.Combine(local.Root, "destination")));
     Check(File.Exists(Path.Combine(local.Root, "destination", "New folder", "example.txt")), "Local file and folder moves");
@@ -175,6 +182,17 @@ try
     await MustFail(() => reconnected.MoveRemoteAsync(secondShare, photos, secondShare + "/photos"), typeof(IOException));
     await MustFail(() => reconnected.MoveRemoteAsync(secondShare, photos, firstShare), typeof(IOException), "already exists");
     await MustFail(() => reconnected.MoveRemoteAsync(secondShare, emptyFile, firstShare), typeof(IOException), "already exists");
+    await MustFail(() => reconnected.RenameRemoteAsync(FileLocations.Home, shares[0], "other"), typeof(IOException));
+    await MustFail(() => reconnected.RenameRemoteAsync(leftPath, photos, "other"), typeof(IOException));
+    await MustFail(() => reconnected.RenameRemoteAsync(firstShare, emptyFile, "notes.bin"), typeof(IOException));
+    await MustFail(() => reconnected.RenameRemoteAsync(firstShare, photos, "received"), typeof(IOException));
+    await reconnected.RenameRemoteAsync(secondShare, photos, "Album");
+    var album = secondShare + "/Album";
+    await reconnected.RenameRemoteAsync(album, new("image.bin", false, 0), "new image.bin");
+    Check(File.ReadAllBytes(Path.Combine(duplicate.FullName, "Album", "new image.bin")).SequenceEqual(payload) &&
+        !Directory.Exists(Path.Combine(duplicate.FullName, "photos")), "Remote rename preserves nested content");
+    await reconnected.RenameRemoteAsync(album, new("new image.bin", false, 0), "image.bin");
+    await reconnected.RenameRemoteAsync(secondShare, photos with { Name = "Album" }, "photos");
     await MustFail(() => reconnected.CreateRemoteFolderAsync(FileLocations.Home, "forbidden"), typeof(IOException));
     await MustFail(() => reconnected.CreateRemoteFolderAsync(leftPath, "forbidden"), typeof(IOException));
     await MustFail(() => reconnected.CreateRemoteFolderAsync(firstShare, "../outside"), typeof(InvalidDataException));
@@ -204,6 +222,7 @@ try
     await MustFail(() => reduced.DeleteRemoteAsync(firstShare, photos), typeof(IOException), "shared folder root");
     await MustFail(() => reduced.MoveRemoteAsync(firstShare + "/photos", new("empty", true, 0), firstShare),
         typeof(IOException), "shared folder root");
+    await MustFail(() => reduced.RenameRemoteAsync(firstShare, photos, "album"), typeof(IOException), "shared folder root");
     Check(Directory.Exists(Path.Combine(right.Root, "photos", "empty")), "Overlapping exports protect nested roots");
     if (Directory.Exists(linked))
     {

@@ -52,7 +52,8 @@ public partial class MainWindow : Window
             pane.CutRequested += () => CutSelection(pane);
             pane.PasteRequested += () => ManageSelection(pane, move: true);
             pane.DeleteRequested += () => ManageSelection(pane, move: false);
-            pane.NewFolderRequested += () => CreateFolder(pane);
+            pane.NewFolderRequested += () => PromptForName(pane, rename: false);
+            pane.RenameRequested += () => PromptForName(pane, rename: true);
         }
         timer.Tick += Tick;
         Opened += (_, _) => startup = StartAsync();
@@ -420,21 +421,37 @@ public partial class MainWindow : Window
     private string DeviceLabel(FilePane pane, PeerSession peer) =>
         pane == LocalPane ? "this PC" : $"the remote PC ({peer.PeerName})";
 
-    private async void CreateFolder(FilePane pane)
+    private async void PromptForName(FilePane pane, bool rename)
     {
         if (working || session is not { } peer || pane.AtRoot) return;
+        FileEntry? entry = null;
+        if (rename)
+        {
+            if (pane.Selected is not [var selected]) return;
+            entry = selected;
+        }
         var directory = pane.CurrentPath;
         await WorkAsync(peer, async () =>
         {
-            var dialog = new NewFolderDialog(DeviceLabel(pane, peer));
+            var dialog = new ItemNameDialog(DeviceLabel(pane, peer), entry);
             var name = await dialog.ShowDialog<string?>(this);
-            if (session != peer || name == null) return;
+            if (session != peer || name == null || name == entry?.Name) return;
             if (pane == LocalPane)
-                await Task.Run(() => new SharedFolder(directory).CreateNewFolder("", name), peer.SessionToken);
+                await Task.Run(() =>
+                {
+                    var folder = new SharedFolder(directory);
+                    if (entry == null) folder.CreateNewFolder("", name);
+                    else folder.Rename(entry.Name, entry.IsFolder, name);
+                }, peer.SessionToken);
+            else if (entry != null) await peer.RenameRemoteAsync(directory, entry, name);
             else await peer.CreateRemoteFolderAsync(directory, name);
             if (session != peer) return;
+            if (entry != null && pane.CutDirectory == directory)
+                pane.SetCut(pane.CutItems.Select(item => item.Name == entry.Name ? item with { Name = name } : item).ToArray());
             await LoadPaneAsync(peer, pane, directory);
-            if (session == peer) SetStatus($"Created “{name}” on {DeviceLabel(pane, peer)}.");
+            if (session == peer) SetStatus(entry == null
+                ? $"Created “{name}” on {DeviceLabel(pane, peer)}."
+                : $"Renamed “{entry.Name}” to “{name}” on {DeviceLabel(pane, peer)}.");
         });
     }
 

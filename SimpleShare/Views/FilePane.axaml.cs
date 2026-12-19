@@ -14,7 +14,7 @@ public partial class FilePane : UserControl
     public event Action<string>? Navigate;
     public event Action? BrowseRequested;
     public event Action<string>? NavigationError;
-    public event Action? CutRequested, PasteRequested, DeleteRequested, NewFolderRequested;
+    public event Action? CutRequested, PasteRequested, DeleteRequested, NewFolderRequested, RenameRequested;
     private readonly Queue<FileEntry> cutItems = new();
     public string CutDirectory { get; private set; } = "";
     public FileEntry[] CutItems => cutItems.ToArray();
@@ -93,6 +93,7 @@ public partial class FilePane : UserControl
     private void UpdateCount()
     {
         NewFolder.IsEnabled = !AtRoot;
+        Rename.IsEnabled = !AtRoot && Files.SelectedItems?.Count == 1;
         Cut.IsEnabled = Delete.IsEnabled = !AtRoot && Files.SelectedItem != null;
         Paste.IsEnabled = !AtRoot && cutItems.Count > 0;
         Paste.Content = cutItems.Count == 0 ? "Paste" : $"Paste ({cutItems.Count})";
@@ -193,6 +194,7 @@ public partial class FilePane : UserControl
     }
 
     private void NewFolderClick(object? sender, RoutedEventArgs e) => NewFolderRequested?.Invoke();
+    private void RenameClick(object? sender, RoutedEventArgs e) => RenameRequested?.Invoke();
     private void CutClick(object? sender, RoutedEventArgs e) => CutRequested?.Invoke();
     private void PasteClick(object? sender, RoutedEventArgs e) => PasteRequested?.Invoke();
     private void DeleteClick(object? sender, RoutedEventArgs e) => DeleteRequested?.Invoke();
@@ -203,6 +205,7 @@ public partial class FilePane : UserControl
         {
             var shortcut = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
             if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && Delete.IsEnabled) DeleteRequested?.Invoke();
+            else if (e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None && Rename.IsEnabled) RenameRequested?.Invoke();
             else if (e.Key == Key.X && e.KeyModifiers == shortcut && Cut.IsEnabled) CutRequested?.Invoke();
             else if (e.Key == Key.V && e.KeyModifiers == shortcut && Paste.IsEnabled) PasteRequested?.Invoke();
             else if (e.Key == Key.N && e.KeyModifiers == (shortcut | KeyModifiers.Shift) && NewFolder.IsEnabled) NewFolderRequested?.Invoke();

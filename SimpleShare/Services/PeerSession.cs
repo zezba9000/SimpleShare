@@ -70,6 +70,13 @@ public sealed class PeerSession : IAsyncDisposable
         return RequestAsync(new("NewFolder", directory, Text: name), "Ok");
     }
 
+    public Task RenameRemoteAsync(string directory, FileEntry entry, string newName)
+    {
+        SharedFolder.ValidateName(newName);
+        return RequestAsync(new(entry.IsFolder ? "RenameFolder" : "RenameFile",
+            SharedFolder.Child(directory, entry.Name), Text: newName), "Ok");
+    }
+
     public Task DeleteRemoteAsync(string directory, FileEntry entry) =>
         RequestAsync(new(entry.IsFolder ? "DeleteFolder" : "DeleteFile", SharedFolder.Child(directory, entry.Name)), "Ok");
 
@@ -162,6 +169,7 @@ public sealed class PeerSession : IAsyncDisposable
                     break;
                 case "Get": case "List": case "MakeFolder": case "NewFolder":
                 case "DeleteFile": case "DeleteFolder": case "MoveFile": case "MoveFolder":
+                case "RenameFile": case "RenameFolder":
                     break;
                 case "Listing": case "File": case "Ok": case "Error":
                     var request = Volatile.Read(ref pending);
@@ -210,6 +218,13 @@ public sealed class PeerSession : IAsyncDisposable
                         var item = exports.Value.ResolveSource(request.Path, request.Type == "DeleteFolder");
                         try { item.Folder.Delete(item.RelativePath, request.Type == "DeleteFolder", token); }
                         finally { FilesChanged?.Invoke(); }
+                        response = new("Ok");
+                        break;
+                    case "RenameFile": case "RenameFolder":
+                        var isFolder = request.Type == "RenameFolder";
+                        var original = exports.Value.ResolveSource(request.Path, isFolder);
+                        original.Folder.Rename(original.RelativePath, isFolder, request.Text);
+                        FilesChanged?.Invoke();
                         response = new("Ok");
                         break;
                     case "MoveFile": case "MoveFolder":
