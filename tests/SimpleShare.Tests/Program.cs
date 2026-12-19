@@ -10,6 +10,17 @@ try
 {
     var left = new SharedFolder(root.CreateSubdirectory("left").FullName);
     var right = new SharedFolder(root.CreateSubdirectory("right").FullName);
+    var local = new SharedFolder(root.CreateSubdirectory("local operations").FullName);
+    local.CreateNewFolder("", "New folder");
+    local.CreateNewFolder("", "destination");
+    await MustFail(() => Task.Run(() => local.CreateNewFolder("", "New folder")), typeof(IOException), "Already exists");
+    await MustFail(() => Task.Run(() => local.CreateNewFolder("", "../outside")), typeof(InvalidDataException));
+    await File.WriteAllTextAsync(Path.Combine(local.Root, "example.txt"), "local");
+    local.MoveTo("example.txt", false, new SharedFolder(Path.Combine(local.Root, "New folder")));
+    local.MoveTo("New folder", true, new SharedFolder(Path.Combine(local.Root, "destination")));
+    Check(File.Exists(Path.Combine(local.Root, "destination", "New folder", "example.txt")), "Local file and folder moves");
+    local.Delete("destination", true, CancellationToken.None);
+    Check(local.List("", CancellationToken.None).Length == 0, "Local recursive deletion");
     foreach (var path in new[] { "../other", "/tmp", "C:/root", "dir/../x", "a\\b", "CON.txt", "a.", "a//b" })
         await MustFail(() => Task.Run(() => left.CreateFolder(path)), typeof(InvalidDataException));
     Check(!new ShareSettings().AutoAccept, "Requests require approval by default.");
@@ -159,7 +170,15 @@ try
     await MustFail(() => reconnected.MoveRemoteAsync(secondShare, photos, secondShare + "/photos"), typeof(IOException));
     await MustFail(() => reconnected.MoveRemoteAsync(secondShare, photos, firstShare), typeof(IOException), "already exists");
     await MustFail(() => reconnected.MoveRemoteAsync(secondShare, emptyFile, firstShare), typeof(IOException), "already exists");
-    right.CreateFolder("destination");
+    await MustFail(() => reconnected.CreateRemoteFolderAsync(FileLocations.Home, "forbidden"), typeof(IOException));
+    await MustFail(() => reconnected.CreateRemoteFolderAsync(leftPath, "forbidden"), typeof(IOException));
+    await MustFail(() => reconnected.CreateRemoteFolderAsync(firstShare, "../outside"), typeof(InvalidDataException));
+    await reconnected.CreateRemoteFolderAsync(firstShare, "destination");
+    await MustFail(() => reconnected.CreateRemoteFolderAsync(firstShare, "destination"), typeof(IOException), "Already exists");
+    await MustFail(() => reconnected.CreateRemoteFolderAsync(firstShare, "empty.txt"), typeof(IOException), "Already exists");
+    await reconnected.CreateRemoteFolderAsync(firstShare + "/destination", "New subfolder");
+    Check((await reconnected.ListRemoteAsync(firstShare + "/destination")).Single().Name == "New subfolder",
+        "Remote folder creation inside a shared folder");
     foreach (var entry in new[] { photos, emptyFile })
         await reconnected.MoveRemoteAsync(secondShare, entry, firstShare + "/destination");
     Check((await reconnected.ListRemoteAsync(secondShare)).Length == 0 &&

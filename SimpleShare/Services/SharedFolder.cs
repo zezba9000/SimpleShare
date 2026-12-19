@@ -109,6 +109,15 @@ public sealed class SharedFolder
 
     public void CreateFolder(string path) => Directory.CreateDirectory(Resolve(path));
 
+    public void CreateNewFolder(string directory, string name)
+    {
+        var parent = Resolve(directory, allowRoot: true);
+        var target = Resolve(Child(directory, name));
+        if (!Directory.Exists(parent)) throw new DirectoryNotFoundException("The destination folder is unavailable.");
+        if (Path.Exists(target)) throw new IOException($"Already exists: {name}");
+        Directory.CreateDirectory(target);
+    }
+
     internal string ResolveItem(string path, bool folder)
     {
         var item = Resolve(path);
@@ -117,9 +126,16 @@ public sealed class SharedFolder
         return item;
     }
 
-    internal string MoveTarget(string directory, string name) => Resolve(Child(directory, name));
+    public void MoveTo(string path, bool folder, SharedFolder destination, string directory = "")
+    {
+        var from = ResolveItem(path, folder);
+        var to = destination.Resolve(Child(directory, Path.GetFileName(from)));
+        if (Path.Exists(to)) throw new IOException($"Already exists: {Path.GetFileName(from)}");
+        if (folder) Directory.Move(from, to);
+        else File.Move(from, to);
+    }
 
-    internal void Delete(string path, bool folder, CancellationToken token)
+    public void Delete(string path, bool folder, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var item = ResolveItem(path, folder);

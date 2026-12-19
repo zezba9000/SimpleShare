@@ -1,0 +1,13 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SimpleShare.Views.NewFolderDialog" Title="New Folder" WindowStartupLocation="CenterOwner"
+        Width="420" SizeToContent="Height" CanResize="False" ShowInTaskbar="False">
+  <StackPanel Margin="24" Spacing="12">
+    <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap"/>
+    <TextBox x:Name="FolderName" PlaceholderText="Folder name" MaxLength="255"/>
+    <TextBlock x:Name="Error" Foreground="#B42318" TextWrapping="Wrap" IsVisible="False"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Cancel" IsCancel="True" Click="Cancel"/>
+      <Button Content="Create" IsDefault="True" Click="Create"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

@@ -72,11 +72,7 @@ public sealed class FileLocations
     {
         var source = ResolveSource(path, folder);
         var target = Resolve(destination);
-        var from = source.Folder.ResolveItem(source.RelativePath, folder);
-        var to = target.Folder.MoveTarget(target.RelativePath, Path.GetFileName(from));
-        if (Path.Exists(to)) throw new IOException($"Already exists: {Path.GetFileName(from)}");
-        if (folder) Directory.Move(from, to);
-        else File.Move(from, to);
+        source.Folder.MoveTo(source.RelativePath, folder, target.Folder, target.RelativePath);
     }
 
     public static string FromHomeAddress(string address)

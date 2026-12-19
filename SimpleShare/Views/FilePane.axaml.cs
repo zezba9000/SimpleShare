@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Avalonia.Controls;
@@ -13,8 +14,11 @@ public partial class FilePane : UserControl
     public event Action<string>? Navigate;
     public event Action? BrowseRequested;
     public event Action<string>? NavigationError;
-    public event Action? CutRequested, PasteRequested, DeleteRequested;
-    private int cutCount;
+    public event Action? CutRequested, PasteRequested, DeleteRequested, NewFolderRequested;
+    private readonly Queue<FileEntry> cutItems = new();
+    public string CutDirectory { get; private set; } = "";
+    public FileEntry[] CutItems => cutItems.ToArray();
+    public bool AtRoot => CurrentPath == root;
     public string CurrentPath { get; private set; } = DriveLocations.Root;
     public FileEntry[] Selected => Files.SelectedItems?.OfType<FileEntry>().ToArray() ?? [];
 
@@ -33,7 +37,6 @@ public partial class FilePane : UserControl
         isLocal = local;
         Heading.Text = local ? "Local files" : "Remote files";
         Browse.IsVisible = local;
-        RemoteActions.IsVisible = !local;
         Empty.Text = local ? "This folder is empty. Browse to a folder containing files." : "This folder is empty.";
     }
 
@@ -65,8 +68,10 @@ public partial class FilePane : UserControl
 
     private void UpdateCount()
     {
-        Cut.IsEnabled = Delete.IsEnabled = CurrentPath != root && Files.SelectedItem != null;
-        Paste.IsEnabled = CurrentPath != root && cutCount > 0;
+        NewFolder.IsEnabled = !AtRoot;
+        Cut.IsEnabled = Delete.IsEnabled = !AtRoot && Files.SelectedItem != null;
+        Paste.IsEnabled = !AtRoot && cutItems.Count > 0;
+        Paste.Content = cutItems.Count == 0 ? "Paste" : $"Paste ({cutItems.Count})";
         var count = Files.ItemCount;
         var selected = Files.SelectedItems?.Count ?? 0;
         Count.Text = (count == 1 ? "1 item" : $"{count:N0} items") + (selected > 0 ? $" · {selected:N0} selected" : "");
@@ -147,25 +152,34 @@ public partial class FilePane : UserControl
         if (e.Source is Control { DataContext: FileEntry { IsFolder: true } folder })
             EnterFolder(folder);
     }
-    public void SetCutCount(int count)
+    public void SetCut(FileEntry[] items)
     {
-        cutCount = count;
-        Paste.Content = count == 0 ? "Paste" : $"Paste ({count})";
+        cutItems.Clear();
+        CutDirectory = items.Length == 0 ? "" : CurrentPath;
+        foreach (var item in items) cutItems.Enqueue(item);
         UpdateCount();
     }
 
+    public void FinishMove()
+    {
+        cutItems.Dequeue();
+        UpdateCount();
+    }
+
+    private void NewFolderClick(object? sender, RoutedEventArgs e) => NewFolderRequested?.Invoke();
     private void CutClick(object? sender, RoutedEventArgs e) => CutRequested?.Invoke();
     private void PasteClick(object? sender, RoutedEventArgs e) => PasteRequested?.Invoke();
     private void DeleteClick(object? sender, RoutedEventArgs e) => DeleteRequested?.Invoke();
 
     private void OnKey(object? sender, KeyEventArgs e)
     {
-        if (!isLocal && e.Key != Key.Enter)
+        if (e.Key != Key.Enter)
         {
             var shortcut = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
             if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && Delete.IsEnabled) DeleteRequested?.Invoke();
             else if (e.Key == Key.X && e.KeyModifiers == shortcut && Cut.IsEnabled) CutRequested?.Invoke();
             else if (e.Key == Key.V && e.KeyModifiers == shortcut && Paste.IsEnabled) PasteRequested?.Invoke();
+            else if (e.Key == Key.N && e.KeyModifiers == (shortcut | KeyModifiers.Shift) && NewFolder.IsEnabled) NewFolderRequested?.Invoke();
             else return;
             e.Handled = true;
             return;

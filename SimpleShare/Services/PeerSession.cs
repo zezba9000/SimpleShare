@@ -32,6 +32,7 @@ public sealed class PeerSession : IAsyncDisposable
     public string PeerName { get; }
     public string RemoteRoot { get; }
     public Task<string> Completion { get; }
+    internal CancellationToken SessionToken => token;
     public event Action<TransferProgress>? Progress;
     public event Action? FilesChanged;
     public event Action<string>? TransferFailed;
@@ -61,6 +62,12 @@ public sealed class PeerSession : IAsyncDisposable
             SharedFolder.ValidateName(entry.Name);
         }
         return reply.Entries;
+    }
+
+    public Task CreateRemoteFolderAsync(string directory, string name)
+    {
+        SharedFolder.ValidateName(name);
+        return RequestAsync(new("NewFolder", directory, Text: name), "Ok");
     }
 
     public Task DeleteRemoteAsync(string directory, FileEntry entry) =>
@@ -153,7 +160,7 @@ public sealed class PeerSession : IAsyncDisposable
                     var error = await ReceiveFileAsync(null, frame.Path, frame.Length);
                     frame = error ?? new Frame("Ok");
                     break;
-                case "Get": case "List": case "MakeFolder":
+                case "Get": case "List": case "MakeFolder": case "NewFolder":
                 case "DeleteFile": case "DeleteFolder": case "MoveFile": case "MoveFolder":
                     break;
                 case "Listing": case "File": case "Ok": case "Error":
@@ -207,6 +214,12 @@ public sealed class PeerSession : IAsyncDisposable
                         break;
                     case "MoveFile": case "MoveFolder":
                         exports.Value.Move(request.Path, request.Text, request.Type == "MoveFolder");
+                        FilesChanged?.Invoke();
+                        response = new("Ok");
+                        break;
+                    case "NewFolder":
+                        var parent = exports.Value.Resolve(request.Path);
+                        parent.Folder.CreateNewFolder(parent.RelativePath, request.Text);
                         FilesChanged?.Invoke();
                         response = new("Ok");
                         break;

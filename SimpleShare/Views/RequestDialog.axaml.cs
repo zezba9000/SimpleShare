@@ -14,7 +14,7 @@ public partial class RequestDialog : Window
 
     public RequestDialog(string description) : this()
     {
-        Title = Heading.Text = "Delete remote items?";
+        Title = Heading.Text = "Delete items?";
         Description.Text = description;
         CancelButton.Content = "Cancel";
         Allow.Content = "Delete permanently";
