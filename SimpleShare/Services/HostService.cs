@@ -148,7 +148,18 @@ public sealed class HostService : IAsyncDisposable
             using var client = new TcpClient(endpoint.AddressFamily) { NoDelay = true };
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, stopping.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            await client.ConnectAsync(endpoint.Address, endpoint.Port, timeout.Token).ConfigureAwait(false);
+            try
+            {
+                await client.ConnectAsync(endpoint.Address, endpoint.Port, timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (!token.IsCancellationRequested && !stopping.IsCancellationRequested)
+            {
+                throw new IOException($"TCP connection to {endpoint} timed out before approval. Check the listening port and firewall on the other device.", ex);
+            }
+            catch (SocketException ex)
+            {
+                throw new IOException($"Could not connect to {endpoint} over TCP ({ex.SocketErrorCode}). Check the listening port and firewall on the other device.", ex);
+            }
             using var stream = new SslStream(client.GetStream());
             await EncryptedTransport.AuthenticateClientAsync(stream, endpoint.Address.ToString(), timeout.Token).ConfigureAwait(false);
             var localSettings = SnapshotSettings();

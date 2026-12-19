@@ -44,6 +44,8 @@ internal static class TransportTests
         foreach (var other in new string?[] { otherPatch, null, "", "not-a-version" })
         {
             string expected = other == otherPatch ? otherPatch : "unknown";
+            string hostError = other is null ? "connecting device did not report its version" : $"Connecting device: {expected}; host: {Release}";
+            string clientError = other is null ? "host did not report its version" : $"Connecting device: {Release}; host: {expected}";
             using var raw = new TcpClient();
             await raw.ConnectAsync(IPAddress.Loopback, service.Port, token);
             using var tls = new SslStream(raw.GetStream());
@@ -55,7 +57,7 @@ internal static class TransportTests
             await WriteFrameAsync(tls, Hello(other), token);
             using var rejection = await ReadFrameAsync(tls, token);
             Check(rejection.RootElement.GetProperty("Type").GetString() == "Declined" &&
-                rejection.RootElement.GetProperty("Text").GetString()!.Contains($"Connecting device: {expected}; host: {Release}"),
+                rejection.RootElement.GetProperty("Text").GetString()!.Contains(hostError),
                 "Host declines an incompatible or unversioned client before approval");
 
             var outgoing = service.ConnectAsync((IPEndPoint)listener.LocalEndpoint, token);
@@ -67,7 +69,7 @@ internal static class TransportTests
             Check(hello.RootElement.GetProperty("AppVersion").GetString() == Release, "Client advertises the app release");
             await WriteFrameAsync(serverTls, new { Type = "Accepted", Text = "Test host", DeviceBrowsing = true, AppVersion = other }, token);
             try { await outgoing.WaitAsync(token); }
-            catch (IOException ex) when (ex.Message.Contains($"Connecting device: {Release}; host: {expected}")) { continue; }
+            catch (IOException ex) when (ex.Message.Contains(clientError)) { continue; }
             throw new InvalidOperationException("Client accepted an incompatible or unversioned host.");
         }
         Check(approvals == 0 && sessions == 0, "No incompatible peer prompts or opens a session");
@@ -78,6 +80,20 @@ internal static class TransportTests
         int approvals = 0, sessions = 0;
         await using var host = new HostService((_, _, _) => { Interlocked.Increment(ref approvals); return Task.FromResult(false); },
             _ => { Interlocked.Increment(ref sessions); return Task.CompletedTask; }, 0);
+        using (var closedPort = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
+        {
+            closedPort.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            var endpoint = (IPEndPoint)closedPort.LocalEndPoint!;
+            try
+            {
+                await host.ConnectAsync(endpoint, token);
+                throw new InvalidOperationException("Connected to a port without a listener.");
+            }
+            catch (IOException ex) when (ex.InnerException is SocketException)
+            {
+                Check(ex.Message.Contains(endpoint.ToString()) && ex.Message.Contains("TCP"), "TCP failure identifies the endpoint");
+            }
+        }
         using (var raw = new TcpClient())
         {
             await raw.ConnectAsync(IPAddress.Loopback, host.Port, token);
